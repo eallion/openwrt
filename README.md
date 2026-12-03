@@ -51,6 +51,8 @@
 | [shell/ddns-go.sh](shell/ddns-go.sh) | DDNS-GO 最新版静态二进制重打包独立模块 |
 | [files/etc/uci-defaults/99-custom.sh](files/etc/uci-defaults/99-custom.sh) | 固件首次启动默认网络、防火墙、SSH 与 Docker 区域初始化脚本 |
 | [files/etc/uci-defaults/99-zz-dnsmasq.sh](files/etc/uci-defaults/99-zz-dnsmasq.sh) | 在 `99-default-settings` 之后执行，仅当 UCI 配置了 `logfacility` 时移除冲突的 `log-facility=/dev/null` |
+| [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh) | 预置到 `/usr/bin/`：`dnsmasq` 日志轮转与清理脚本（30 天 / 1GB 双上限先到为准，参数可调） |
+| [files/usr/bin/netify-log-rotate.sh](files/usr/bin/netify-log-rotate.sh) | 预置到 `/usr/bin/`：Netify v5 流日志合并、压缩与清理脚本（30 天 / 1GB 双上限先到为准，参数可调） |
 
 ---
 
@@ -97,6 +99,7 @@
 - **[files/etc/uci-defaults/99-zz-dnsmasq.sh](files/etc/uci-defaults/99-zz-dnsmasq.sh)**
   - **解决痛点**：ImmortalWrt `default-settings-chn` 自带的 `99-default-settings`（按字典序 `99-d`）每次刷机都会向 `/etc/dnsmasq.conf` 无条件追加 `log-facility=/dev/null`。若用户同时在 `/etc/config/dhcp` 中设置了 `option logfacility`（例如用于对接 `syslog-ng` 或写日志文件），会导致 `dnsmasq` 报 `illegal repeated keyword` 启动失败并影响全网 DNS/DHCP。
   - **处理机制**：该脚本排在 `99-default-settings` 之后（`99-z`）运行，且遵循非破坏原则：**仅当检测到 UCI `/etc/config/dhcp` 已配置非空 `logfacility` 时**，才精准删除 `/etc/dnsmasq.conf` 中的 `log-facility=/dev/null` 行，未配置日志时保留系统原有静音行为。
+  - **配套日志轮转**：若将 `option logfacility` 指向 `/srv/logs/dnsmasq/dnsmasq.log`，可配合固件预置的 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh) 加入 `cron`（如 `*/15 * * * * /usr/bin/dnsmasq-log-rotate.sh`），实现“最多保留 `KEEP_DAYS=30` 天、且目录总容量不超过 `MAX_SIZE_MB=1024`（1GB），先到先清理”（超过 `ROTATE_SIZE_MB=100` 自动切分并压缩，参数可在脚本顶部修改）。
 
 ---
 
@@ -176,30 +179,99 @@
   ```bash
   CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netify-sink-socket"
   ```
-  脚本会拉取该仓库全部 5.x APK 到构建目录（除上述包外还包含 `netify-plm`、`netify-proc-aggregator`、`netify-proc-dev-discovery`、`netify-proc-flow-actions`、`netify-proc-intel`、`netify-proc-lua`、`netify-sink-http`、`netify-sink-mqtt`、`netify-sink-sqlite`、`netify-sink-ubus`）；需要其它插件时直接在 `CUSTOM_PACKAGES` 追加包名即可。
+  脚本会自动下载官方仓库全量 5.x APK 到构建目录供依赖解析，需要其它插件直接在 `CUSTOM_PACKAGES` 追加包名即可：
+  - **社区软件（GPLv3 / 商业双许可）**：`netify-proc-core`（核心流数据编码/分发处理器）、`netify-sink-log`（本地文件日志导出）、`netify-sink-socket`（UNIX / TCP Socket 导出）、`netify-sink-http`（HTTP 上传）。
+  - **专有插件（通常需 `netify-plm` 商业或整合商授权）**：`netify-proc-aggregator`、`netify-proc-dev-discovery`、`netify-proc-flow-actions`、`netify-proc-intel`、`netify-proc-lua`、`netify-sink-mqtt`、`netify-sink-sqlite`、`netify-sink-ubus`。
 - **模块机制**：
   - **构建期公钥复用**：依次检查 `files/etc/apk/keys/`、`/home/build/immortalwrt/keys/`、`/etc/apk/keys/` 是否已有 `netify-6a0f68af.rsa.pub`（或 `*netify*` 公钥），存在则直接复用跳过下载，缺失时才从 Netify 官方下载并写入 `files/etc/apk/keys/`。
-  - **首启不覆盖检查（`files/etc/uci-defaults/98-netify-feed.sh`）**：动态生成并在刷机首次启动（`sysupgrade` 配置还原之后）执行——检查路由器 `/etc/apk/keys/` 是否已有 Netify 公钥，有则复用；扫描 `/etc/apk/repositories` 与 `/etc/apk/repositories.d/*.list` 是否已存在 Netify v5 源，有则复用不重复写入，缺失时才安全追加 `https://download.netify.ai/5/openwrt/25.12/x86_64/packages.adb` 到 `/etc/apk/repositories.d/customfeeds.list`。
-- **配置与使用**（v5 架构下插件默认全部禁用，刷机后需按需启用）：
-  ```sh
-  # 1. 核对主程序与插件 ABI 版本一致（输出中不得出现 ?.?.?）
-  netifyd -V
+  - **首启不覆盖检查（`files/etc/uci-defaults/98-netify-feed.sh`）**：在刷机首次启动（`sysupgrade` 配置还原之后）执行——检查路由器 `/etc/apk/keys/` 是否已有 Netify 公钥，有则复用；扫描 `/etc/apk/repositories` 与 `/etc/apk/repositories.d/*.list` 是否已存在 Netify v5 源，有则复用不重复写入，缺失时才安全追加 `https://download.netify.ai/5/openwrt/25.12/x86_64/packages.adb` 到 `/etc/apk/repositories.d/customfeeds.list`。
 
-  # 2. 查看已安装的配置文件与插件 loader 清单
-  ls -la /etc/config/netifyd /etc/netifyd/ /etc/netifyd/plugins.d/
+- **完整配置教程**（v5 架构下插件默认全部禁用，刷机后按以下 6 步启用）：
 
-  # 3. 启用核心处理器与输出插件（或手动将 /etc/netifyd/plugins.d/*.conf 中的 enable = no 改为 yes）
-  netifyd --enable-plugin netify-proc-core
-  netifyd --enable-plugin netify-sink-log
+  1. **核对主程序、插件 ABI 与配置目录**
+     ```sh
+     netifyd -V
+     ls -la /etc/netifyd/ /etc/netifyd/interfaces.d/ /etc/netifyd/plugins.d/
+     ```
+     确认输出中所有已加载插件都有明确版本号，不得出现 `?.?.?`（否则说明插件与 `netifyd` 主程序版本不匹配）。
 
-  # 4. 配置流分发与持久化目录后启动服务：
-  #    - /etc/netifyd/netify-proc-core.json: 在 sinks 中配置输出到 sink-log / sink-socket
-  #    - /etc/netifyd/netify-sink-log.json: 将 log_path 指向持久化目录（如 /srv/logs/netify，建议配合 logrotate 或定时清理限制体积）
-  /etc/init.d/netifyd enable
-  /etc/init.d/netifyd restart
-  netifyd -s
-  ```
-  - 刷机后如需在线增装或升级其它 Netify 5 插件，可直接执行 `apk update && apk add <插件包名>` 或 `apk upgrade`。
+  2. **配置抓包网卡（`/etc/netifyd/interfaces.d/`）**
+     以两位数字前缀 + `.conf` 命名（如 `10-lan.conf`、`20-wan.conf`）。同时监听 `lan` 与 `wan` 时，Netify 会结合内核 Netlink 连接跟踪自动处理 NAT 去重：
+     ```ini
+     # /etc/netifyd/interfaces.d/10-lan.conf
+     [capture-interface-br-lan]
+     capture_type = pcap
+     role = lan
+
+     # /etc/netifyd/interfaces.d/20-wan.conf（按实际 WAN 口名如 eth1 / pppoe-wan 调整）
+     [capture-interface-eth1]
+     capture_type = pcap
+     role = wan
+     ```
+
+  3. **启用所需插件（`/etc/netifyd/plugins.d/`）**
+     查看 `/etc/netifyd/plugins.d/` 下已安装的加载器（如 `10-netify-proc-core.conf`、`10-netify-sink-log.conf`、`10-netify-sink-socket.conf`），保留原文件内的 `[段名]`、`plugin_library` 与 `conf_filename`，仅将 `enable = no` 改为 `enable = yes`（也可使用 `netifyd --enable-plugin <对应插件名>`）：
+     ```ini
+     [sink-log]
+     enable = yes
+     plugin_library = /usr/lib/libnetify-sink-log.so.0.0.0
+     conf_filename = /etc/netifyd/netify-sink-log.json
+     ```
+
+  4. **配置核心处理器流分发（`/etc/netifyd/netify-proc-core.json`）**
+     `"sinks"` 下的一级键名必须与对应插件加载器中的 `[段名]`（如 `sink-log`、`sink-socket`）一致，二级键名为自定义通道名（如 `flows`）：
+     ```json
+     {
+       "format": "json",
+       "compressor": "none",
+       "sinks": {
+         "sink-log": {
+           "flows": {
+             "enable": true,
+             "types": [
+               "stream-flows"
+             ],
+             "format": "json",
+             "compressor": "none"
+           }
+         }
+       }
+     }
+     ```
+
+  5. **配置日志导出（`/etc/netifyd/netify-sink-log.json`）与可选 Socket（`/etc/netifyd/netify-sink-socket.json`）**
+     创建持久化日志目录后，将 `log_path` 指向持久化存储（避免放 `/tmp` 占内存），并在 `"channels"` 下设置前缀 `log_name`：
+     ```json
+     {
+       "overwrite": false,
+       "log_path": "/srv/logs/netify",
+       "channels": {
+         "flows": {
+           "overwrite": false,
+           "log_path": "/srv/logs/netify",
+           "log_name": "netify-flows-"
+         }
+       }
+     }
+     ```
+     若同时启用 `netify-sink-socket`，可在 `/etc/netifyd/netify-sink-socket.json` 配置通道监听地址（如 `"unix://${path_state_volatile}/netify-sink.sock"` 或 `"127.0.0.1:1780"`），并在 `/etc/netifyd/netify-proc-core.json` 的 `"sinks"` 下增加 `"sink-socket"` 对应通道。
+
+  6. **启动服务、验证与配置 30 天 / 1GB 双上限自动清理**
+     ```sh
+     mkdir -p /srv/logs/netify
+     /etc/init.d/netifyd enable
+     /etc/init.d/netifyd restart
+     netifyd -s
+     ```
+     `netify-sink-log` 本身不限制总磁盘体积。固件已预置 [files/usr/bin/netify-log-rotate.sh](files/usr/bin/netify-log-rotate.sh)（与 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh)），均以脚本顶部可调参数 `KEEP_DAYS=30` 与 `MAX_SIZE_MB=1024`（1GB）**两者先到为准**；如输出的 JSON 为多行缩进格式而非单行 JSONL，请将该脚本顶部的 `FILTER_REGEX` 设为 `""`。在 `/etc/crontabs/root` 添加定时任务并启用 `cron`：
+     ```sh
+     */15 * * * * /usr/bin/netify-log-rotate.sh
+     */15 * * * * /usr/bin/dnsmasq-log-rotate.sh
+     ```
+     ```sh
+     /etc/init.d/cron enable && /etc/init.d/cron restart
+     ```
+     刷机后如需在线增装或升级其它 Netify 5 插件，直接执行 `apk update && apk add <插件包名>` 或 `apk upgrade` 即可。
 
 ---
 

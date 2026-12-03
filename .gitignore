@@ -1,1 +1,43 @@
-bin/
+# ImageBuilder 构建输出与根目录发布的固件产物（仅匹配仓库根目录）
+/bin/
+/*.img
+/*.img.gz
+/*.sha256
+
+# GitHub Actions 工作流运行期生成的临时文本
+/release.txt
+/email_body.md
+
+# 本地构建/解压缓存与 OpenWrt 编译目录（避免误伤 files/usr/bin/ 等子目录）
+/packages/
+/extra-packages/
+/dl/
+/tmp/
+/build_dir/
+/staging_dir/
+/logs/
+
+# 独立模块或构建期按需动态注入到 files/ 的产物（避免测试构建后误提交）
+/files/etc/apk/keys/
+/files/etc/apk/repositories.d/
+/files/etc/uci-defaults/98-netify-feed.sh
+/files/etc/openclash/
+/files/usr/bin/mihomo
+
+# 签名私钥与环境变量
+/keys/
+*private*.pem
+*.key
+.env
+.env.*
+
+# 编辑器、系统临时与缓存文件
+*.swp
+*.swo
+*~
+*.tmp
+.DS_Store
+Thumbs.db
+.Trash-*/
+.vscode/
+.idea/
