@@ -149,6 +149,13 @@ if echo "$PACKAGES" | grep -q "luci-theme-carbon"; then
     fi
 fi
 
+# Netify Agent v5 模块
+if echo "$PACKAGES" | grep -q "netify"; then
+    if [ -f shell/netify.sh ]; then
+        bash shell/netify.sh
+    fi
+fi
+
 # Cloudflared 模块
 if echo "$PACKAGES" | grep -q "cloudflared"; then
     if [ -f shell/cloudflared.sh ]; then

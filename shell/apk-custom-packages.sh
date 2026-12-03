@@ -66,10 +66,13 @@
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-tun easytier luci-app-easytier luci-i18n-easytier-zh-cn"
 
 # TrafficCtl (设备流量监控、限速与整形 by YusDyr)
-CUSTOM_PACKAGES="$CUSTOM_PACKAGES conntrack tc-full kmod-sched-core kmod-ifb iw hostapd-utils trafficctl-full trafficctl-telegram luci-app-trafficctl luci-i18n-trafficctl-zh-cn"
+# CUSTOM_PACKAGES="$CUSTOM_PACKAGES conntrack tc-full kmod-sched-core kmod-ifb iw hostapd-utils trafficctl-full trafficctl-telegram luci-app-trafficctl luci-i18n-trafficctl-zh-cn"
 
 # Carbon 极简毛玻璃主题 by mrjoechen
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-carbon"
+
+# Netify Agent v5 (DPI 深度包检测、本地日志与 Socket 流输出，自动注入官方 v5 源及验签公钥)
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netify-sink-socket"
 
 # FRP
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-frpc-zh-cn"
