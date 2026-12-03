@@ -2,7 +2,7 @@
 # ==============================================================================
 # Netify Agent v5 独立安装模块 (面向 ImmortalWrt 25.12 APK 体系)
 # 功能：
-# 1. 从 Netify 官方 OpenWrt 25.12 x86_64 仓库 (https://download.netify.ai/5/openwrt/25.12/x86_64/)
+# 1. 从 Netify 官方 OpenWrt 25.12 x86 仓库 (https://download.netify.ai/5/openwrt/25.12/x86/，包架构 x86_64)
 #    动态获取 Netify 5 全量 .apk 包（涵盖 netifyd 5.x、netify-plm、netify-proc-* 与 netify-sink-*）
 # 2. 通过 apk adbdump 读取包内真实 name 与 version，按 <name>-<version>.apk 规范
 #    重命名后注入 /home/build/immortalwrt/packages/（供 ImageBuilder 解析依赖并优先安装 5.x）
@@ -19,7 +19,7 @@ source "${SCRIPT_DIR}/module-common.sh"
 
 echo "=== 正在执行 Netify Agent v5 模块准备工作 (25.12 APK) ==="
 
-REPO_URL="https://download.netify.ai/5/openwrt/25.12/x86_64"
+REPO_URL="https://download.netify.ai/5/openwrt/25.12/x86"
 KEY_URL="https://download.netify.ai/5/openwrt/netify-6a0f68af.rsa.pub"
 FEED_LINE="${REPO_URL}/packages.adb"
 
@@ -131,7 +131,7 @@ EOF
 chmod +x "$UCI_FEED_SCRIPT"
 echo "已生成固件首启检查脚本: ${UCI_FEED_SCRIPT}"
 
-# 2. 检索 Netify v5 25.12/x86_64 仓库目录下全部 .apk 下载链接
+# 2. 检索 Netify v5 25.12/x86 仓库目录下全部 .apk 下载链接
 echo "正在检索 Netify v5 仓库目录: ${REPO_URL}/"
 INDEX_FILE="${TMP_DIR}/index.html"
 if ! http_fetch_to_file "${REPO_URL}/" "$INDEX_FILE"; then

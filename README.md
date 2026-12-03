@@ -80,7 +80,7 @@
 固件内置的软件包由两部分合并而成：
 
 1. **官方软件源内置包（[x86-64/build.sh](x86-64/build.sh)）**
-   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
+   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
 2. **第三方软件源与按需模块（[shell/apk-custom-packages.sh](shell/apk-custom-packages.sh)）**
    - 当 `CUSTOM_PACKAGES` 非空时，`x86-64/build.sh` 会自动拉取 `https://github.com/wukongdaily/apk.git` 并运行 `shell/apk-prepare-packages.sh` 解压其中第三方 `.run`/`.apk` 包供安装。
    - 若启用 `luci-app-openclash`，`x86-64/build.sh` 会补充下载 `clash_meta` 内核、`GeoIP.dat`、`GeoSite.dat` 及最新版 OpenClash APK；若启用 `luci-app-ssr-plus`，会自动下载 `mihomo` 内核至 `files/usr/bin/mihomo`。
@@ -174,7 +174,8 @@
 
 #### 4. Netify Agent v5（`shell/netify.sh`）
 
-- **官方软件源**：https://download.netify.ai/5/openwrt/25.12/x86_64/ （ImmortalWrt 25.12 官方源仅提供旧版 `netifyd` 4.x，不包含 5.x 核心及插件体系）
+- **官方安装文档**：https://www.netify.ai/documentation/agent/v5/install/agent/openwrt
+- **官方软件源**：https://download.netify.ai/5/openwrt/25.12/x86/ （包架构 `x86_64`；ImmortalWrt 25.12 官方源仅提供旧版 `netifyd` 4.x，不包含 5.x 核心及插件体系）
 - **构建配置**（`shell/apk-custom-packages.sh`）：
   ```bash
   CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netify-sink-socket"
@@ -184,7 +185,7 @@
   - **专有插件（通常需 `netify-plm` 商业或整合商授权）**：`netify-proc-aggregator`、`netify-proc-dev-discovery`、`netify-proc-flow-actions`、`netify-proc-intel`、`netify-proc-lua`、`netify-sink-mqtt`、`netify-sink-sqlite`、`netify-sink-ubus`。
 - **模块机制**：
   - **构建期公钥复用**：依次检查 `files/etc/apk/keys/`、`/home/build/immortalwrt/keys/`、`/etc/apk/keys/` 是否已有 `netify-6a0f68af.rsa.pub`（或 `*netify*` 公钥），存在则直接复用跳过下载，缺失时才从 Netify 官方下载并写入 `files/etc/apk/keys/`。
-  - **首启不覆盖检查（`files/etc/uci-defaults/98-netify-feed.sh`）**：在刷机首次启动（`sysupgrade` 配置还原之后）执行——检查路由器 `/etc/apk/keys/` 是否已有 Netify 公钥，有则复用；扫描 `/etc/apk/repositories` 与 `/etc/apk/repositories.d/*.list` 是否已存在 Netify v5 源，有则复用不重复写入，缺失时才安全追加 `https://download.netify.ai/5/openwrt/25.12/x86_64/packages.adb` 到 `/etc/apk/repositories.d/customfeeds.list`。
+  - **首启不覆盖检查（`files/etc/uci-defaults/98-netify-feed.sh`）**：在刷机首次启动（`sysupgrade` 配置还原之后）执行——检查路由器 `/etc/apk/keys/` 是否已有 Netify 公钥，有则复用；扫描 `/etc/apk/repositories` 与 `/etc/apk/repositories.d/*.list` 是否已存在 Netify v5 源，有则复用不重复写入，缺失时才安全追加 `https://download.netify.ai/5/openwrt/25.12/x86/packages.adb` 到 `/etc/apk/repositories.d/customfeeds.list`。
 
 - **完整配置教程**（v5 架构下插件默认全部禁用，刷机后按以下 6 步启用）：
 
