@@ -23,7 +23,7 @@ Build ImmortalWrt quickly using `immortalwrt/imagebuilder` in GitHub Actions.
 
 ### 独立模块配置与使用说明
 
-所有独立模块均通过 [shell/apk-custom-packages.sh](shell/apk-custom-packages.sh) 的 `CUSTOM_PACKAGES` 开关控制，取消注释即启用、加 `#` 注释即禁用；[x86-64/build.sh](x86-64/build.sh) 会在构建时按包名关键字按需触发对应脚本，未启用时不会注入任何文件到固件中。
+所有独立模块均通过 [shell/apk-custom-packages.sh](shell/apk-custom-packages.sh) 的 `CUSTOM_PACKAGES` 开关控制，取消注释即启用、加 `#` 注释即禁用；[x86-64/build.sh](x86-64/build.sh) 会在构建时按包名关键字按需触发对应脚本，未启用时不会注入任何文件到固件中。各模块统一通过 [shell/module-common.sh](shell/module-common.sh) 处理 HTTP 下载与异常诊断，遇到 GitHub API 限流（HTTP 403/429）、镜像源回退、404/5xx 或网络超时等情况时，会在 GitHub Actions 中自动输出 `::warning` / `::error` 注解并标明原因。
 
 #### 一、ImmortalWrt 25.12 官方源未收录（或仅旧版）的模块
 

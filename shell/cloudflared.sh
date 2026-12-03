@@ -8,10 +8,14 @@
 # 2. 获取 cloudflare/cloudflared 官方最新 Release 的纯静态 cloudflared-linux-amd64
 #    二进制替换骨架内 /usr/bin/cloudflared，并使用 apk mkpkg 重打包为
 #    cloudflared-<upstream_ver>-r99.apk 注入 /home/build/immortalwrt/packages/
-# 3. 更新 /home/build/immortalwrt/packages/packages.adb 索引数据库供 ImageBuilder 构建使用
+# 3. 仅当本地签名私钥存在时更新 /home/build/immortalwrt/packages/packages.adb 索引
 # ==============================================================================
 
 set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF_FILE="shell/cloudflared.sh"
+source "${SCRIPT_DIR}/module-common.sh"
 
 echo "=== 正在执行 Cloudflared 模块准备工作 (25.12 APK) ==="
 
@@ -21,18 +25,7 @@ TMP_DIR="/tmp/cloudflared-build"
 DEFAULT_PKG_FEED="https://downloads.immortalwrt.org/releases/25.12.2/packages/x86_64/packages"
 DEFAULT_LUCI_FEED="https://downloads.immortalwrt.org/releases/25.12.2/packages/x86_64/luci"
 
-# 定位 apk-tools v3 可执行文件
-APK_BIN="$(command -v apk || true)"
-if [ -z "$APK_BIN" ] && [ -x /home/build/immortalwrt/staging_dir/host/bin/apk ]; then
-    APK_BIN="/home/build/immortalwrt/staging_dir/host/bin/apk"
-elif [ -z "$APK_BIN" ] && [ -x ./staging_dir/host/bin/apk ]; then
-    APK_BIN="./staging_dir/host/bin/apk"
-fi
-
-if [ -z "$APK_BIN" ]; then
-    echo "错误：未找到 apk 工具（请在 OpenWrt 25.12 ImageBuilder 容器环境中运行）"
-    exit 1
-fi
+locate_apk_bin "$SELF_FILE"
 
 mkdir -p "$PKG_DIR"
 rm -rf "$TMP_DIR"
@@ -48,66 +41,58 @@ fi
 [ -n "$PKG_FEED_URL" ] || PKG_FEED_URL="$DEFAULT_PKG_FEED"
 [ -n "$LUCI_FEED_URL" ] || LUCI_FEED_URL="$DEFAULT_LUCI_FEED"
 
-fetch_pkg_filename() {
-    local feed_url="$1"
-    local pattern="$2"
-    local html=""
-    html=$(curl -fsSL "${feed_url}/" 2>/dev/null || true)
-    if [ -n "$html" ]; then
-        printf '%s\n' "$html" | grep -oE "href=\"(\./)?${pattern}\"" | head -n1 | cut -d '"' -f 2 | sed 's|^\./||' || true
-    fi
-}
-
-CLOUDFLARED_SKEL_NAME=$(fetch_pkg_filename "$PKG_FEED_URL" 'cloudflared-[0-9][^"]*\.apk')
-if [ -z "$CLOUDFLARED_SKEL_NAME" ] && [ "$PKG_FEED_URL" != "$DEFAULT_PKG_FEED" ]; then
+CLOUDFLARED_SKEL_NAME=""
+if fetch_immortalwrt_pkg_filename "$PKG_FEED_URL" 'cloudflared-[0-9][^"]*\.apk'; then
+    CLOUDFLARED_SKEL_NAME="$IMMORTALWRT_PKG_NAME"
+elif [ "$PKG_FEED_URL" != "$DEFAULT_PKG_FEED" ]; then
+    gha_warn "$SELF_FILE" "Cloudflared 镜像源回退" "从 ${PKG_FEED_URL} 获取骨架包名失败（${LAST_HTTP_REASON}），已回退官方源 ${DEFAULT_PKG_FEED}"
     PKG_FEED_URL="$DEFAULT_PKG_FEED"
-    CLOUDFLARED_SKEL_NAME=$(fetch_pkg_filename "$PKG_FEED_URL" 'cloudflared-[0-9][^"]*\.apk')
+    fetch_immortalwrt_pkg_filename "$PKG_FEED_URL" 'cloudflared-[0-9][^"]*\.apk' && CLOUDFLARED_SKEL_NAME="$IMMORTALWRT_PKG_NAME" || true
 fi
 
-LUCI_APP_NAME=$(fetch_pkg_filename "$LUCI_FEED_URL" 'luci-app-cloudflared-[0-9][^"]*\.apk')
-LUCI_I18N_NAME=$(fetch_pkg_filename "$LUCI_FEED_URL" 'luci-i18n-cloudflared-zh-cn-[0-9][^"]*\.apk')
+if [ -z "$CLOUDFLARED_SKEL_NAME" ]; then
+    gha_error "$SELF_FILE" "Cloudflared 骨架包检索失败" "${LAST_HTTP_REASON:-无法从 ${PKG_FEED_URL} 检索 cloudflared APK}"
+    exit 1
+fi
+
+LUCI_APP_NAME=""
+LUCI_I18N_NAME=""
+fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-app-cloudflared-[0-9][^"]*\.apk' && LUCI_APP_NAME="$IMMORTALWRT_PKG_NAME" || true
+if [ -n "$LUCI_APP_NAME" ]; then
+    fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-i18n-cloudflared-zh-cn-[0-9][^"]*\.apk' && LUCI_I18N_NAME="$IMMORTALWRT_PKG_NAME" || true
+fi
+
 if { [ -z "$LUCI_APP_NAME" ] || [ -z "$LUCI_I18N_NAME" ]; } && [ "$LUCI_FEED_URL" != "$DEFAULT_LUCI_FEED" ]; then
+    gha_warn "$SELF_FILE" "Cloudflared LuCI 镜像源回退" "从 ${LUCI_FEED_URL} 获取 LuCI 包名失败（${LAST_HTTP_REASON}），已回退官方源 ${DEFAULT_LUCI_FEED}"
     LUCI_FEED_URL="$DEFAULT_LUCI_FEED"
-    LUCI_APP_NAME=$(fetch_pkg_filename "$LUCI_FEED_URL" 'luci-app-cloudflared-[0-9][^"]*\.apk')
-    LUCI_I18N_NAME=$(fetch_pkg_filename "$LUCI_FEED_URL" 'luci-i18n-cloudflared-zh-cn-[0-9][^"]*\.apk')
+    fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-app-cloudflared-[0-9][^"]*\.apk' && LUCI_APP_NAME="$IMMORTALWRT_PKG_NAME" || true
+    fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-i18n-cloudflared-zh-cn-[0-9][^"]*\.apk' && LUCI_I18N_NAME="$IMMORTALWRT_PKG_NAME" || true
 fi
 
-if [ -z "$CLOUDFLARED_SKEL_NAME" ] || [ -z "$LUCI_APP_NAME" ] || [ -z "$LUCI_I18N_NAME" ]; then
-    echo "错误：无法从 ImmortalWrt 25.12 软件源检索 cloudflared 相关 APK 包名"
-    echo "  PKG_FEED_URL=$PKG_FEED_URL (cloudflared=$CLOUDFLARED_SKEL_NAME)"
-    echo "  LUCI_FEED_URL=$LUCI_FEED_URL (luci-app=$LUCI_APP_NAME, i18n=$LUCI_I18N_NAME)"
+if [ -z "$LUCI_APP_NAME" ] || [ -z "$LUCI_I18N_NAME" ]; then
+    gha_error "$SELF_FILE" "Cloudflared LuCI 包检索失败" "${LAST_HTTP_REASON:-无法从 ${LUCI_FEED_URL} 检索 luci-app-cloudflared 或中文语言包}"
     exit 1
 fi
 
 # 2. 获取 cloudflare/cloudflared 官方最新 Release 版本号与 linux-amd64 下载直链
-LATEST_TAG=""
-BIN_URL=""
-
-API_RES=$(curl -fsSL "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest" 2>/dev/null || true)
-if [ -n "$API_RES" ]; then
-    LATEST_TAG=$(printf '%s\n' "$API_RES" | grep -m1 '"tag_name"' | cut -d '"' -f 4 || true)
-    BIN_URL=$(printf '%s\n' "$API_RES" | grep '"browser_download_url"' | cut -d '"' -f 4 | grep -E '/cloudflared-linux-amd64$' | head -n1 || true)
+if ! resolve_github_latest_release "$UPSTREAM_REPO" "$SELF_FILE" "Cloudflared"; then
+    gha_error "$SELF_FILE" "Cloudflared Release 解析失败" "${LAST_HTTP_REASON:-无法解析 ${UPSTREAM_REPO} 最新版本}"
+    exit 1
 fi
 
-if [ -z "$LATEST_TAG" ] || [ -z "$BIN_URL" ]; then
-    echo "GitHub API 未完整返回，正在尝试通过 Releases 重定向解析..."
-    LATEST_EFFECTIVE=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${UPSTREAM_REPO}/releases/latest" 2>/dev/null || true)
-    LATEST_EFFECTIVE="${LATEST_EFFECTIVE%/}"
-    LATEST_TAG="${LATEST_EFFECTIVE##*/}"
-    if [ -n "$LATEST_TAG" ] && [ "$LATEST_TAG" != "latest" ]; then
-        BIN_URL="https://github.com/${UPSTREAM_REPO}/releases/download/${LATEST_TAG}/cloudflared-linux-amd64"
-    fi
-fi
-
+LATEST_TAG="$GITHUB_LATEST_TAG"
 UPSTREAM_VER="${LATEST_TAG#v}"
 if [ -z "$UPSTREAM_VER" ] || ! printf '%s' "$UPSTREAM_VER" | grep -qE '^[0-9]+(\.[0-9]+)*$'; then
-    echo "错误：获取到的 Cloudflared 版本号不符合 APK 规范: '$LATEST_TAG'"
+    gha_error "$SELF_FILE" "Cloudflared 版本号校验失败" "获取到的版本号不符合 APK 规范: '${LATEST_TAG}'"
     exit 1
 fi
 
+BIN_URL=""
+if [ -n "$GITHUB_ASSETS_URLS" ]; then
+    BIN_URL=$(printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E '/cloudflared-linux-amd64$' | head -n1 || true)
+fi
 if [ -z "$BIN_URL" ]; then
-    echo "错误：无法获取 Cloudflared 最新版 linux-amd64 二进制下载地址"
-    exit 1
+    BIN_URL="https://github.com/${UPSTREAM_REPO}/releases/download/${LATEST_TAG}/cloudflared-linux-amd64"
 fi
 
 APK_VER="${UPSTREAM_VER}-r99"
@@ -118,20 +103,32 @@ NEW_BIN="${TMP_DIR}/cloudflared-linux-amd64"
 OUT_APK="${TMP_DIR}/cloudflared-${APK_VER}.apk"
 
 echo "正在下载 ImmortalWrt 骨架包: ${PKG_FEED_URL}/${CLOUDFLARED_SKEL_NAME}"
-curl -fsSL "${PKG_FEED_URL}/${CLOUDFLARED_SKEL_NAME}" -o "$SKELETON_APK"
+if ! http_fetch_to_file "${PKG_FEED_URL}/${CLOUDFLARED_SKEL_NAME}" "$SKELETON_APK"; then
+    gha_error "$SELF_FILE" "Cloudflared 骨架包下载失败" "$LAST_HTTP_REASON"
+    exit 1
+fi
 
 echo "正在下载 LuCI 与中文语言包 APK:"
 echo "  ${LUCI_FEED_URL}/${LUCI_APP_NAME}"
 echo "  ${LUCI_FEED_URL}/${LUCI_I18N_NAME}"
-curl -fsSL "${LUCI_FEED_URL}/${LUCI_APP_NAME}" -o "$LUCI_APP_APK"
-curl -fsSL "${LUCI_FEED_URL}/${LUCI_I18N_NAME}" -o "$LUCI_I18N_APK"
+if ! http_fetch_to_file "${LUCI_FEED_URL}/${LUCI_APP_NAME}" "$LUCI_APP_APK"; then
+    gha_error "$SELF_FILE" "Cloudflared LuCI 包下载失败" "$LAST_HTTP_REASON"
+    exit 1
+fi
+if ! http_fetch_to_file "${LUCI_FEED_URL}/${LUCI_I18N_NAME}" "$LUCI_I18N_APK"; then
+    gha_error "$SELF_FILE" "Cloudflared 中文包下载失败" "$LAST_HTTP_REASON"
+    exit 1
+fi
 
 echo "正在下载上游最新版 Cloudflared (${UPSTREAM_VER}): $BIN_URL"
-curl -fsSL "$BIN_URL" -o "$NEW_BIN"
+if ! http_fetch_to_file "$BIN_URL" "$NEW_BIN"; then
+    gha_error "$SELF_FILE" "Cloudflared 上游二进制下载失败" "$LAST_HTTP_REASON"
+    exit 1
+fi
 
 ELF_MAGIC=$(head -c 4 "$NEW_BIN" | od -An -tx1 | tr -d ' \n' || true)
 if [ ! -s "$NEW_BIN" ] || [ "$ELF_MAGIC" != "7f454c46" ]; then
-    echo "错误：下载的 Cloudflared 二进制文件无效或非 ELF 格式"
+    gha_error "$SELF_FILE" "Cloudflared 二进制校验失败" "下载的文件无效或非 ELF 可执行文件 (${BIN_URL})"
     exit 1
 fi
 
@@ -195,7 +192,7 @@ chmod 0755 "${TMP_DIR}/scripts/post-install" "${TMP_DIR}/scripts/post-upgrade" "
     --output "$OUT_APK"
 
 if [ ! -s "$OUT_APK" ] || [ ! -s "$LUCI_APP_APK" ] || [ ! -s "$LUCI_I18N_APK" ]; then
-    echo "错误：生成的 Cloudflared APK 包文件不完整"
+    gha_error "$SELF_FILE" "Cloudflared 打包输出异常" "生成的 Cloudflared APK 包文件不完整"
     exit 1
 fi
 
@@ -204,19 +201,7 @@ rm -f "${PKG_DIR}"/cloudflared-[0-9]*.apk "${PKG_DIR}"/luci-app-cloudflared-*.ap
 cp -v "$OUT_APK" "$LUCI_APP_APK" "$LUCI_I18N_APK" "$PKG_DIR/"
 rm -rf "$TMP_DIR"
 
-# 4. 索引处理：若本地签名私钥已存在则更新已签名 packages.adb；否则清理旧索引，
-#    交由 ImageBuilder 在 make image (package_index) 阶段生成并签名，防止未签名索引跳过签名校验
-if [ -f /home/build/immortalwrt/keys/local-private-key.pem ]; then
-    echo "正在为 packages 目录生成/更新已签名 APK 索引数据库 (packages.adb)..."
-    (cd "$PKG_DIR" && "$APK_BIN" mkndx \
-        --keys-dir /home/build/immortalwrt/keys \
-        --sign /home/build/immortalwrt/keys/local-private-key.pem \
-        --allow-untrusted \
-        -o packages.adb *.apk)
-    echo "APK 索引数据库更新完成"
-else
-    rm -f "${PKG_DIR}/packages.adb"
-fi
+update_local_pkg_index "$APK_BIN" "$PKG_DIR"
 
 echo "当前 packages 目录内容清单:"
 ls -lah "$PKG_DIR/"

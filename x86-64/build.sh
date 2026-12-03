@@ -4,6 +4,11 @@ PROFILE="${PROFILE:-4096}"
 [ "${INCLUDE_DOCKER:-no}" = "yes" ] || INCLUDE_DOCKER="no"
 [ "${ENABLE_PPPOE:-no}" = "yes" ] || ENABLE_PPPOE="no"
 
+# 加载公共构建辅助与 GitHub Actions 诊断函数
+if [ -f shell/module-common.sh ]; then
+    source shell/module-common.sh
+fi
+
 # 初始化第三方包变量，确保未显式开启时为空
 CUSTOM_PACKAGES=""
 
@@ -38,16 +43,22 @@ else
     mkdir -p /home/build/immortalwrt/extra-packages
     if [ "$IS_2410" -eq 1 ]; then
         echo "正在同步 24.10 第三方 IPK 软件仓库..."
-        git clone --depth=1 https://github.com/wukongdaily/store.git /tmp/store-repo
+        if ! git clone --depth=1 https://github.com/wukongdaily/store.git /tmp/store-repo; then
+            gha_error "x86-64/build.sh" "第三方 IPK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/store.git，请检查 GitHub 连通性"
+            exit 1
+        fi
         cp -r /tmp/store-repo/run/x86/* /home/build/immortalwrt/extra-packages/
         echo "文件已拷贝至 extra-packages，开始解压整理 IPK..."
-        sh shell/prepare-packages.sh
+        sh shell/prepare-packages.sh || { gha_error "x86-64/build.sh" "IPK 整理失败" "shell/prepare-packages.sh 执行失败"; exit 1; }
     else
         echo "正在同步 25.12 第三方 APK 软件仓库..."
-        git clone --depth=1 https://github.com/wukongdaily/apk.git /tmp/store-apk-repo
+        if ! git clone --depth=1 https://github.com/wukongdaily/apk.git /tmp/store-apk-repo; then
+            gha_error "x86-64/build.sh" "第三方 APK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
+            exit 1
+        fi
         cp -r /tmp/store-apk-repo/run/x86/* /home/build/immortalwrt/extra-packages/
         echo "文件已拷贝至 extra-packages，开始解压整理 APK..."
-        sh shell/apk-prepare-packages.sh
+        sh shell/apk-prepare-packages.sh || { gha_error "x86-64/build.sh" "APK 整理失败" "shell/apk-prepare-packages.sh 执行失败"; exit 1; }
     fi
     ls -lah /home/build/immortalwrt/packages/
 fi
@@ -103,70 +114,81 @@ if echo "$PACKAGES" | grep -q "luci-app-openclash"; then
     echo "已选择 luci-app-openclash，正在下载内核与规则库..."
     mkdir -p files/etc/openclash/core
     META_URL="https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-amd64-v1.tar.gz"
-    wget -qO- $META_URL | tar xOvz > files/etc/openclash/core/clash_meta
+    if ! http_fetch_to_file "$META_URL" /tmp/clash_meta.tar.gz || ! tar xOvzf /tmp/clash_meta.tar.gz > files/etc/openclash/core/clash_meta; then
+        rm -f /tmp/clash_meta.tar.gz
+        gha_error "x86-64/build.sh" "OpenClash 内核下载或解压失败" "${LAST_HTTP_REASON:-无法获取 clash_meta 内核}"
+        exit 1
+    fi
+    rm -f /tmp/clash_meta.tar.gz
     chmod +x files/etc/openclash/core/clash_meta
-    wget -q https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat -O files/etc/openclash/GeoIP.dat
-    wget -q https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat -O files/etc/openclash/GeoSite.dat
+    if ! http_fetch_to_file "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" files/etc/openclash/GeoIP.dat; then
+        gha_error "x86-64/build.sh" "OpenClash GeoIP 下载失败" "$LAST_HTTP_REASON"
+        exit 1
+    fi
+    if ! http_fetch_to_file "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" files/etc/openclash/GeoSite.dat; then
+        gha_error "x86-64/build.sh" "OpenClash GeoSite 下载失败" "$LAST_HTTP_REASON"
+        exit 1
+    fi
+    if ! resolve_github_latest_release "vernesong/OpenClash" "x86-64/build.sh" "OpenClash"; then
+        gha_error "x86-64/build.sh" "OpenClash Release 解析失败" "${LAST_HTTP_REASON:-无法解析 vernesong/OpenClash 最新版本}"
+        exit 1
+    fi
     if [ "$IS_2410" -eq 1 ]; then
-        URL=$(curl -s https://api.github.com/repos/vernesong/OpenClash/releases/latest \
-          | grep "browser_download_url.*ipk" \
-          | head -n1 \
-          | cut -d '"' -f 4)
-        if [ -n "$URL" ]; then
-            echo "下载 OpenClash 最新 ipk: $URL"
-            wget -q "$URL" -P /home/build/immortalwrt/packages/
+        OPENCLASH_EXT="ipk"
+    else
+        OPENCLASH_EXT="apk"
+    fi
+    URL=$(printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E "\.${OPENCLASH_EXT}$" | head -n1 || true)
+    if [ -n "$URL" ]; then
+        echo "下载 OpenClash 最新 ${OPENCLASH_EXT}: $URL"
+        if ! http_fetch_to_file "$URL" "/home/build/immortalwrt/packages/$(basename "$URL")"; then
+            gha_error "x86-64/build.sh" "OpenClash 插件包下载失败" "$LAST_HTTP_REASON"
+            exit 1
         fi
     else
-        URL=$(curl -s https://api.github.com/repos/vernesong/OpenClash/releases/latest \
-          | grep "browser_download_url.*apk" \
-          | head -n1 \
-          | cut -d '"' -f 4)
-        if [ -n "$URL" ]; then
-            echo "下载 OpenClash 最新 apk: $URL"
-            wget -q "$URL" -P /home/build/immortalwrt/packages/
-        fi
+        gha_warn "x86-64/build.sh" "OpenClash 资产未匹配" "在 vernesong/OpenClash (${GITHUB_LATEST_TAG:-unknown}) 未匹配到 .${OPENCLASH_EXT}，将使用软件源现有版本"
     fi
 fi
 
 # EasyTier 模块
 if echo "$PACKAGES" | grep -q "luci-app-easytier"; then
     if [ -f shell/easytier.sh ]; then
-        sh shell/easytier.sh
+        bash shell/easytier.sh || exit 1
     fi
 fi
 
 # TrafficCtl 模块
 if echo "$PACKAGES" | grep -q "trafficctl"; then
     if [ -f shell/trafficctl.sh ]; then
-        bash shell/trafficctl.sh
+        bash shell/trafficctl.sh || exit 1
     fi
 fi
 
 # Carbon 主题模块
 if echo "$PACKAGES" | grep -q "luci-theme-carbon"; then
     if [ -f shell/carbon.sh ]; then
-        sh shell/carbon.sh
+        bash shell/carbon.sh || exit 1
     fi
 fi
 
 # Netify Agent v5 模块
 if echo "$PACKAGES" | grep -q "netify"; then
     if [ -f shell/netify.sh ]; then
-        bash shell/netify.sh
+        bash shell/netify.sh || exit 1
     fi
 fi
 
 # Cloudflared 模块
 if echo "$PACKAGES" | grep -q "cloudflared"; then
     if [ -f shell/cloudflared.sh ]; then
-        sh shell/cloudflared.sh
+        bash shell/cloudflared.sh || exit 1
     fi
 fi
 
 # DDNS-GO 模块
 if echo "$PACKAGES" | grep -q "ddns-go"; then
     if [ -f shell/ddns-go.sh ]; then
-        sh shell/ddns-go.sh
+        bash shell/ddns-go.sh || exit 1
     fi
 fi
 
@@ -175,7 +197,12 @@ if echo "$PACKAGES" | grep -q "luci-app-ssr-plus"; then
     echo "已选择 luci-app-ssr-plus，正在下载 mihomo 内核..."
     mkdir -p files/usr/bin
     MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.24/mihomo-linux-amd64-compatible-v1.19.24.gz"
-    wget -qO- "$MIHOMO_URL" | gzip -dc > files/usr/bin/mihomo
+    if ! http_fetch_to_file "$MIHOMO_URL" /tmp/mihomo.gz || ! gzip -dc /tmp/mihomo.gz > files/usr/bin/mihomo || [ ! -s files/usr/bin/mihomo ]; then
+        rm -f /tmp/mihomo.gz
+        gha_error "x86-64/build.sh" "Mihomo 内核下载或解压失败" "${LAST_HTTP_REASON:-无法生成有效的 files/usr/bin/mihomo}"
+        exit 1
+    fi
+    rm -f /tmp/mihomo.gz
     chmod +x files/usr/bin/mihomo
     echo "已下载 mihomo 内核"
 fi
@@ -184,9 +211,8 @@ fi
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building image with the following packages:"
 echo "$PACKAGES"
 
-make image PROFILE="generic" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE=$PROFILE
-
-if [ $? -ne 0 ]; then
+if ! make image PROFILE="generic" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE=$PROFILE; then
+    gha_error "x86-64/build.sh" "ImageBuilder 构建镜像失败" "make image 返回非零状态，请查看上方软件包依赖、软件源连通性或磁盘空间日志"
     echo "$(date '+%Y-%m-%d %H:%M:%S') - Error: Build failed!"
     exit 1
 fi

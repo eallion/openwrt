@@ -13,6 +13,10 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF_FILE="shell/carbon.sh"
+source "${SCRIPT_DIR}/module-common.sh"
+
 echo "=== 正在执行 Carbon 主题模块准备工作 (25.12 APK) ==="
 
 REPO="mrjoechen/luci-theme-carbon"
@@ -20,114 +24,63 @@ PKG_DIR="/home/build/immortalwrt/packages"
 TMP_DIR="/tmp/carbon-download"
 FILES_DIR="files/etc/apk/keys"
 
-# 定位 apk-tools v3 可执行文件
-APK_BIN="$(command -v apk || true)"
-if [ -z "$APK_BIN" ] && [ -x /home/build/immortalwrt/staging_dir/host/bin/apk ]; then
-    APK_BIN="/home/build/immortalwrt/staging_dir/host/bin/apk"
-elif [ -z "$APK_BIN" ] && [ -x ./staging_dir/host/bin/apk ]; then
-    APK_BIN="./staging_dir/host/bin/apk"
-fi
-
-if [ -z "$APK_BIN" ]; then
-    echo "错误：未找到 apk 工具（请在 OpenWrt 25.12 ImageBuilder 容器环境中运行）"
-    exit 1
-fi
+locate_apk_bin "$SELF_FILE"
 
 mkdir -p "$PKG_DIR"
 rm -rf "$TMP_DIR"
 mkdir -p "$TMP_DIR"
 
+if ! resolve_github_latest_release "$REPO" "$SELF_FILE" "Carbon 主题"; then
+    gha_error "$SELF_FILE" "Carbon Release 解析失败" "${LAST_HTTP_REASON:-无法解析 ${REPO} 最新版本}"
+    exit 1
+fi
+
 THEME_APK_URL=""
 KEY_URL=""
-
-# 1. 优先通过 GitHub Releases latest API 检索 .apk 与 .pem 下载直链
-API_RES=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null || true)
-if [ -n "$API_RES" ]; then
-    URLS=$(printf '%s\n' "$API_RES" | grep '"browser_download_url"' | cut -d '"' -f 4 || true)
-    THEME_APK_URL=$(printf '%s\n' "$URLS" | grep -E '/luci-theme-carbon[-_][0-9][^/]*\.apk$' | head -n1 || true)
+if [ -n "$GITHUB_ASSETS_URLS" ]; then
+    THEME_APK_URL=$(printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E '/luci-theme-carbon[-_][0-9][^/]*\.apk$' | head -n1 || true)
     if [ -z "$THEME_APK_URL" ]; then
-        THEME_APK_URL=$(printf '%s\n' "$URLS" | grep -E '/luci-theme-carbon\.apk$' | head -n1 || true)
+        THEME_APK_URL=$(printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E '/luci-theme-carbon\.apk$' | head -n1 || true)
     fi
-    KEY_URL=$(printf '%s\n' "$URLS" | grep -E '/carbon-apk\.pem$' | head -n1 || true)
+    KEY_URL=$(printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E '/carbon-apk\.pem$' | head -n1 || true)
 fi
 
-# 2. 若 GitHub API 限流或未返回，通过 Releases 重定向与 expanded_assets 页面抓取
-if [ -z "$THEME_APK_URL" ]; then
-    echo "GitHub API 未完整返回资产链接，正在尝试从 Releases 页面解析..."
-    LATEST_EFFECTIVE=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)
-    LATEST_EFFECTIVE="${LATEST_EFFECTIVE%/}"
-    LATEST_TAG="${LATEST_EFFECTIVE##*/}"
-    if [ -n "$LATEST_TAG" ] && [ "$LATEST_TAG" != "latest" ]; then
-        ASSETS_HTML=$(curl -fsSL "https://github.com/${REPO}/releases/expanded_assets/${LATEST_TAG}" 2>/dev/null || true)
-        if [ -n "$ASSETS_HTML" ]; then
-            THEME_PATH=$(printf '%s\n' "$ASSETS_HTML" | grep -oE "/${REPO}/releases/download/[^/\"]+/luci-theme-carbon[-_][0-9][^/\"]*\.apk" | head -n1 || true)
-            if [ -z "$THEME_PATH" ]; then
-                THEME_PATH=$(printf '%s\n' "$ASSETS_HTML" | grep -oE "/${REPO}/releases/download/[^/\"]+/luci-theme-carbon\.apk" | head -n1 || true)
-            fi
-            if [ -n "$THEME_PATH" ]; then
-                THEME_APK_URL="https://github.com${THEME_PATH}"
-            fi
-
-            KEY_PATH=$(printf '%s\n' "$ASSETS_HTML" | grep -oE "/${REPO}/releases/download/[^/\"]+/carbon-apk\.pem" | head -n1 || true)
-            if [ -n "$KEY_PATH" ]; then
-                KEY_URL="https://github.com${KEY_PATH}"
-            fi
-        fi
-
-        if [ -z "$THEME_APK_URL" ]; then
-            THEME_APK_URL="https://github.com/${REPO}/releases/download/${LATEST_TAG}/luci-theme-carbon.apk"
-        fi
-        if [ -z "$KEY_URL" ]; then
-            KEY_URL="https://github.com/${REPO}/releases/download/${LATEST_TAG}/carbon-apk.pem"
-        fi
-    fi
+if [ -z "$THEME_APK_URL" ] && [ -n "$GITHUB_LATEST_TAG" ]; then
+    THEME_APK_URL="https://github.com/${REPO}/releases/download/${GITHUB_LATEST_TAG}/luci-theme-carbon.apk"
+fi
+if [ -z "$KEY_URL" ] && [ -n "$GITHUB_LATEST_TAG" ]; then
+    KEY_URL="https://github.com/${REPO}/releases/download/${GITHUB_LATEST_TAG}/carbon-apk.pem"
 fi
 
 if [ -z "$THEME_APK_URL" ]; then
-    echo "错误：无法获取 luci-theme-carbon APK 下载地址"
+    gha_error "$SELF_FILE" "Carbon 主题下载地址解析失败" "未在 ${REPO} (${GITHUB_LATEST_TAG:-unknown}) 找到 luci-theme-carbon APK 下载地址"
     exit 1
 fi
 
 THEME_APK_FILE="${TMP_DIR}/$(basename "$THEME_APK_URL")"
 echo "正在下载 luci-theme-carbon APK: $THEME_APK_URL"
-curl -fsSL "$THEME_APK_URL" -o "$THEME_APK_FILE"
+if ! http_fetch_to_file "$THEME_APK_URL" "$THEME_APK_FILE"; then
+    gha_error "$SELF_FILE" "Carbon APK 下载失败" "$LAST_HTTP_REASON"
+    exit 1
+fi
 
 if [ -n "$KEY_URL" ]; then
     KEY_FILE="${TMP_DIR}/carbon-apk.pem"
     echo "正在下载 Carbon 验签公钥: $KEY_URL"
-    if curl -fsSL "$KEY_URL" -o "$KEY_FILE" 2>/dev/null && [ -s "$KEY_FILE" ]; then
+    if http_fetch_to_file "$KEY_URL" "$KEY_FILE"; then
         mkdir -p "$FILES_DIR"
         cp -v "$KEY_FILE" "${FILES_DIR}/carbon-apk.pem"
         if [ -d /home/build/immortalwrt/keys ]; then
             cp -v "$KEY_FILE" /home/build/immortalwrt/keys/carbon-apk.pem 2>/dev/null || true
         fi
+    else
+        gha_warn "$SELF_FILE" "Carbon 公钥下载失败" "${LAST_HTTP_REASON}（将继续安装主题 APK，但系统未预置该公钥）"
     fi
 fi
 
-if [ ! -s "$THEME_APK_FILE" ]; then
-    echo "错误：下载的 luci-theme-carbon APK 文件为空"
-    exit 1
-fi
-
-get_canonical_apk_name() {
-    local apk_file="$1"
-    local adb_json
-    adb_json=$("$APK_BIN" adbdump --format json "$apk_file") || return 1
-    printf '%s' "$adb_json" | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-info = data['info']
-name = info['name'].strip()
-version = info['version'].strip()
-if not name or not version:
-    raise ValueError('missing name or version')
-print(f'{name}-{version}.apk')
-"
-}
-
-THEME_CANONICAL_NAME=$(get_canonical_apk_name "$THEME_APK_FILE")
+THEME_CANONICAL_NAME=$(get_canonical_apk_name "$APK_BIN" "$THEME_APK_FILE")
 if [ -z "$THEME_CANONICAL_NAME" ]; then
-    echo "错误：无法从下载的 luci-theme-carbon APK 中解析包名或版本号"
+    gha_error "$SELF_FILE" "Carbon APK 元数据解析失败" "无法从下载的 luci-theme-carbon APK 解析包名或版本号"
     exit 1
 fi
 
@@ -136,18 +89,7 @@ rm -f "${PKG_DIR}"/luci-theme-carbon*.apk
 cp -v "$THEME_APK_FILE" "${PKG_DIR}/${THEME_CANONICAL_NAME}"
 rm -rf "$TMP_DIR"
 
-# 3. 索引处理：若本地签名私钥已存在则更新已签名 packages.adb；否则清理旧索引交由 ImageBuilder 签发
-if [ -f /home/build/immortalwrt/keys/local-private-key.pem ]; then
-    echo "正在为 packages 目录生成/更新已签名 APK 索引数据库 (packages.adb)..."
-    (cd "$PKG_DIR" && "$APK_BIN" mkndx \
-        --keys-dir /home/build/immortalwrt/keys \
-        --sign /home/build/immortalwrt/keys/local-private-key.pem \
-        --allow-untrusted \
-        -o packages.adb *.apk)
-    echo "APK 索引数据库更新完成"
-else
-    rm -f "${PKG_DIR}/packages.adb"
-fi
+update_local_pkg_index "$APK_BIN" "$PKG_DIR"
 
 echo "当前 packages 目录内容清单:"
 ls -lah "$PKG_DIR/"

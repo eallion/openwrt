@@ -13,6 +13,10 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF_FILE="shell/netify.sh"
+source "${SCRIPT_DIR}/module-common.sh"
+
 echo "=== 正在执行 Netify Agent v5 模块准备工作 (25.12 APK) ==="
 
 REPO_URL="https://download.netify.ai/5/openwrt/25.12/x86_64"
@@ -24,18 +28,7 @@ TMP_DIR="/tmp/netify-download"
 KEYS_DIR="files/etc/apk/keys"
 UCI_DEFAULTS_DIR="files/etc/uci-defaults"
 
-# 定位 apk-tools v3 可执行文件
-APK_BIN="$(command -v apk || true)"
-if [ -z "$APK_BIN" ] && [ -x /home/build/immortalwrt/staging_dir/host/bin/apk ]; then
-    APK_BIN="/home/build/immortalwrt/staging_dir/host/bin/apk"
-elif [ -z "$APK_BIN" ] && [ -x ./staging_dir/host/bin/apk ]; then
-    APK_BIN="./staging_dir/host/bin/apk"
-fi
-
-if [ -z "$APK_BIN" ]; then
-    echo "错误：未找到 apk 工具（请在 OpenWrt 25.12 ImageBuilder 容器环境中运行）"
-    exit 1
-fi
+locate_apk_bin "$SELF_FILE"
 
 mkdir -p "$PKG_DIR"
 rm -rf "$TMP_DIR"
@@ -69,9 +62,8 @@ if [ -n "$EXISTING_KEY" ]; then
 else
     KEY_FILE="${TMP_DIR}/${KEY_NAME}"
     echo "未检测到本地公钥，正在下载 Netify APK 验签公钥: $KEY_URL"
-    curl -fsSL "$KEY_URL" -o "$KEY_FILE"
-    if [ ! -s "$KEY_FILE" ]; then
-        echo "错误：下载的 Netify 公钥文件为空"
+    if ! http_fetch_to_file "$KEY_URL" "$KEY_FILE"; then
+        gha_error "$SELF_FILE" "Netify 公钥下载失败" "$LAST_HTTP_REASON"
         exit 1
     fi
     cp -v "$KEY_FILE" "$TARGET_KEY"
@@ -141,33 +133,17 @@ echo "已生成固件首启检查脚本: ${UCI_FEED_SCRIPT}"
 
 # 2. 检索 Netify v5 25.12/x86_64 仓库目录下全部 .apk 下载链接
 echo "正在检索 Netify v5 仓库目录: ${REPO_URL}/"
-INDEX_HTML=$(curl -fsSL "${REPO_URL}/" 2>/dev/null || true)
-if [ -z "$INDEX_HTML" ]; then
-    echo "错误：无法访问 Netify v5 软件源目录 ${REPO_URL}/"
+INDEX_FILE="${TMP_DIR}/index.html"
+if ! http_fetch_to_file "${REPO_URL}/" "$INDEX_FILE"; then
+    gha_error "$SELF_FILE" "Netify 软件源访问失败" "$LAST_HTTP_REASON"
     exit 1
 fi
 
-APK_HREFS=$(printf '%s\n' "$INDEX_HTML" | grep -oE 'href="[^"]*netify[^"]*\.apk"' | cut -d '"' -f 2 | sort -u || true)
+APK_HREFS=$(grep -oE 'href="[^"]*netify[^"]*\.apk"' "$INDEX_FILE" | cut -d '"' -f 2 | sort -u || true)
 if [ -z "$APK_HREFS" ]; then
-    echo "错误：未在 ${REPO_URL}/ 中解析到任何 netify*.apk 文件"
+    gha_error "$SELF_FILE" "Netify 软件源索引解析失败" "在 ${REPO_URL}/ 中未解析到任何 netify*.apk 文件"
     exit 1
 fi
-
-get_canonical_apk_name() {
-    local apk_file="$1"
-    local adb_json
-    adb_json=$("$APK_BIN" adbdump --format json "$apk_file") || return 1
-    printf '%s' "$adb_json" | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-info = data['info']
-name = info['name'].strip()
-version = info['version'].strip()
-if not name or not version:
-    raise ValueError('missing name or version')
-print(f'{name}-{version}.apk')
-"
-}
 
 # 3. 下载全量 Netify v5 APK 并按规范注入 packages 目录
 rm -f "${PKG_DIR}"/netify*.apk
@@ -190,15 +166,14 @@ for href in $APK_HREFS; do
     apk_name=$(basename "$url")
     dest="${TMP_DIR}/${apk_name}"
     echo "正在下载 Netify APK: $url"
-    curl -fsSL "$url" -o "$dest"
-    if [ ! -s "$dest" ]; then
-        echo "错误：下载的 Netify APK 文件为空: $apk_name"
+    if ! http_fetch_to_file "$url" "$dest"; then
+        gha_error "$SELF_FILE" "Netify APK 下载失败" "$LAST_HTTP_REASON"
         exit 1
     fi
 
-    canonical_name=$(get_canonical_apk_name "$dest")
+    canonical_name=$(get_canonical_apk_name "$APK_BIN" "$dest")
     if [ -z "$canonical_name" ]; then
-        echo "错误：无法从 $apk_name 解析包名或版本号"
+        gha_error "$SELF_FILE" "Netify APK 元数据解析失败" "无法从 $apk_name 解析包名或版本号"
         exit 1
     fi
     cp -v "$dest" "${PKG_DIR}/${canonical_name}"
@@ -208,23 +183,11 @@ done
 rm -rf "$TMP_DIR"
 
 if [ "$DOWNLOADED_COUNT" -eq 0 ]; then
-    echo "错误：未能成功下载任何 Netify v5 APK"
+    gha_error "$SELF_FILE" "Netify 未下载到 APK" "未能成功下载任何 Netify v5 APK"
     exit 1
 fi
 
-# 4. 索引处理：若本地签名私钥已存在则更新已签名 packages.adb；否则清理旧索引，
-#    交由 ImageBuilder 在 make image (package_index) 阶段生成并签名，防止未签名索引跳过签名校验
-if [ -f /home/build/immortalwrt/keys/local-private-key.pem ]; then
-    echo "正在为 packages 目录生成/更新已签名 APK 索引数据库 (packages.adb)..."
-    (cd "$PKG_DIR" && "$APK_BIN" mkndx \
-        --keys-dir /home/build/immortalwrt/keys \
-        --sign /home/build/immortalwrt/keys/local-private-key.pem \
-        --allow-untrusted \
-        -o packages.adb *.apk)
-    echo "APK 索引数据库更新完成"
-else
-    rm -f "${PKG_DIR}/packages.adb"
-fi
+update_local_pkg_index "$APK_BIN" "$PKG_DIR"
 
 echo "当前 packages 目录内容清单:"
 ls -lah "$PKG_DIR/"
