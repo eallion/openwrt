@@ -187,84 +187,128 @@
   - **构建期公钥复用**：依次检查 `files/etc/apk/keys/`、`/home/build/immortalwrt/keys/`、`/etc/apk/keys/` 是否已有 `netify-6a0f68af.rsa.pub`（或 `*netify*` 公钥），存在则直接复用跳过下载，缺失时才从 Netify 官方下载并写入 `files/etc/apk/keys/`。
   - **首启不覆盖检查（`files/etc/uci-defaults/98-netify-feed.sh`）**：在刷机首次启动（`sysupgrade` 配置还原之后）执行——检查路由器 `/etc/apk/keys/` 是否已有 Netify 公钥，有则复用；扫描 `/etc/apk/repositories` 与 `/etc/apk/repositories.d/*.list` 是否已存在 Netify v5 源，有则复用不重复写入，缺失时才安全追加 `https://download.netify.ai/5/openwrt/25.12/x86/packages.adb` 到 `/etc/apk/repositories.d/customfeeds.list`。
 
-- **完整配置教程**（v5 架构下插件默认全部禁用，刷机后按以下 6 步启用）：
+- **完整配置教程**（依据 [Netify Agent v5 官方文档](https://www.netify.ai/documentation/agent/v5/) 与官方 JSON Schema 整理；v5 默认禁用全部插件且安装后不会自动运行，刷机后按以下步骤配置）：
 
-  1. **核对主程序、插件 ABI 与配置目录**
+  1. **核对主程序、插件 ABI 与运行状态**
      ```sh
      netifyd -V
-     ls -la /etc/netifyd/ /etc/netifyd/interfaces.d/ /etc/netifyd/plugins.d/
+     netifyd -s
      ```
-     确认输出中所有已加载插件都有明确版本号，不得出现 `?.?.?`（否则说明插件与 `netifyd` 主程序版本不匹配）。
+     - `netifyd -V`：确认所有已加载插件都有明确版本号，不得出现 `?.?.?`（否则说明插件与 `netifyd` 主程序 ABI 不匹配）。
+     - `netifyd -s`：检查守护进程运行状态、`persistent state path`（`/etc/netifyd`）、`volatile state path`（`/var/run/netifyd`）以及监听网卡与规则统计。
 
   2. **配置抓包网卡（`/etc/netifyd/interfaces.d/`）**
-     以两位数字前缀 + `.conf` 命名（如 `10-lan.conf`、`20-wan.conf`）。同时监听 `lan` 与 `wan` 时，Netify 会结合内核 Netlink 连接跟踪自动处理 NAT 去重：
+     配置文件必须以两位数字前缀（`00`–`99`）+ `-` 开头、`.conf` 结尾（如 `10-lan.conf`、`20-wan.conf`），数字越小优先级越高。节名格式为 `[capture-interface-<网卡名>]`，驱动支持 `pcap`、`tpv3`（Linux 下高吞吐官方首选零拷贝环形缓冲）与 `nfqueue`：
      ```ini
-     # /etc/netifyd/interfaces.d/10-lan.conf
+     # /etc/netifyd/interfaces.d/10-lan.conf（推荐 tpv3 或调试/低负载用 pcap）
      [capture-interface-br-lan]
      capture_type = pcap
      role = lan
 
-     # /etc/netifyd/interfaces.d/20-wan.conf（按实际 WAN 口名如 eth1 / pppoe-wan 调整）
+     # 可选：若需同时监控 WAN，可在 20-wan.conf 中设置 role = wan（按实际口名调整）
+     # 官方说明：网关模式下若同时监听 lan 与 wan，Linux 会结合 conntrack 在 WAN NAT 流上标记 ip_nat = true
      [capture-interface-eth1]
      capture_type = pcap
      role = wan
      ```
+     修改 `interfaces.d/*.conf` 后支持热加载（`/etc/init.d/netifyd reload`）；若内网使用非 RFC 1918 网段，可附加 `address[0] = <CIDR>` 标识本地网段。
 
-  3. **启用所需插件（`/etc/netifyd/plugins.d/`）**
-     查看 `/etc/netifyd/plugins.d/` 下已安装的加载器（如 `10-netify-proc-core.conf`、`10-netify-sink-log.conf`、`10-netify-sink-socket.conf`），保留原文件内的 `[段名]`、`plugin_library` 与 `conf_filename`，仅将 `enable = no` 改为 `enable = yes`（也可使用 `netifyd --enable-plugin <对应插件名>`）：
+  3. **启用所需插件加载器（`/etc/netifyd/plugins.d/`）**
+     官方文档说明全部插件默认禁用（`enable = no`），可使用命令行切换（也可直接修改对应 `.conf` 文件中的 `enable = yes` 并保留原路径变量 `${path_plugin_libdir}` 与 `${path_state_persistent}`）：
+     ```sh
+     netifyd --enable-plugin proc-core
+     netifyd --enable-plugin sink-log
+     # 仅当确实配置了 netify-sink-socket.json 时再启用：
+     # netifyd --enable-plugin sink-socket
+     ```
+     启用后示例（`/etc/netifyd/plugins.d/10-netify-sink-log.conf`）：
      ```ini
      [sink-log]
      enable = yes
-     plugin_library = /usr/lib/libnetify-sink-log.so.0.0.0
-     conf_filename = /etc/netifyd/netify-sink-log.json
+     plugin_library = ${path_plugin_libdir}/libnetify-sink-log.so.0.0.0
+     conf_filename = ${path_state_persistent}/netify-sink-log.json
      ```
 
   4. **配置核心处理器流分发（`/etc/netifyd/netify-proc-core.json`）**
-     `"sinks"` 下的一级键名必须与对应插件加载器中的 `[段名]`（如 `sink-log`、`sink-socket`）一致，二级键名为自定义通道名（如 `flows`）：
+     依据官方 Schema `netify-config-proc-core.json`：`"sinks"` 下一级键名（如 `sink-log`）必须与 `/etc/netifyd/plugins.d/` 中对应的 `[段名]` 完全一致，二级键名（如 `flows` 或 `default`）必须与目标 Sink 配置的 `"channels"` 键名完全一致（否则 `netifyd` 会拒绝启动）；`types` 允许值为 `stream-flows`、`stream-stats`、`legacy-http`、`legacy-socket`。
+     OpenWrt 25.12 安装包自带的默认文件已预置处于禁用状态的 `sink-http`、`sink-socket`、`sink-mqtt`，需在 `"sinks"` 下补充 `"sink-log"`：
      ```json
      {
-       "format": "json",
-       "compressor": "none",
-       "sinks": {
-         "sink-log": {
-           "flows": {
-             "enable": true,
-             "types": [
-               "stream-flows"
-             ],
-             "format": "json",
-             "compressor": "none"
-           }
+         "format": "json",
+         "compressor": "none",
+         "sinks": {
+             "sink-log": {
+                 "flows": {
+                     "enable": true,
+                     "types": [ "stream-flows" ],
+                     "format": "json",
+                     "compressor": "none"
+                 }
+             },
+             "sink-http": {
+                 "legacy": {
+                     "enable": false,
+                     "types": [ "legacy-http" ],
+                     "format": "json",
+                     "compressor": "gz"
+                 }
+             },
+             "sink-socket": {
+                 "default": {
+                     "enable": false,
+                     "types": [ "legacy-socket" ]
+                 },
+                 "websocket": {
+                     "enable": false,
+                     "types": [ "stream-flows", "stream-stats" ]
+                 }
+             },
+             "sink-mqtt": {
+                 "flows": {
+                     "enable": false,
+                     "types": [ "stream-flows" ]
+                 },
+                 "stats": {
+                     "enable": false,
+                     "types": [ "stream-stats" ]
+                 }
+             }
          }
-       }
      }
      ```
 
   5. **配置日志导出（`/etc/netifyd/netify-sink-log.json`）与可选 Socket（`/etc/netifyd/netify-sink-socket.json`）**
-     创建持久化日志目录后，将 `log_path` 指向持久化存储（避免放 `/tmp` 占内存），并在 `"channels"` 下设置前缀 `log_name`：
+     依据官方 Schema `netify-config-sink-log.json`：`overwrite` 默认 `false`、`log_path` 默认 `/tmp`；`"channels"` 下每个通道均要求设置 `log_name`（输出文件名前缀），通道名必须与 `netify-proc-core.json` 中 `"sink-log"` 下的一致。为避免写入 `/tmp` 占用内存，请先创建持久化目录 `/srv/logs/netify`，并配置通道 `"flows"`（`log_name` 设为 `"netify-flows-"` 以配合下文日志轮转脚本）：
      ```json
      {
-       "overwrite": false,
-       "log_path": "/srv/logs/netify",
-       "channels": {
-         "flows": {
-           "overwrite": false,
-           "log_path": "/srv/logs/netify",
-           "log_name": "netify-flows-"
+         "overwrite": false,
+         "log_path": "/srv/logs/netify",
+         "channels": {
+             "flows": {
+                 "enable": true,
+                 "overwrite": false,
+                 "log_path": "/srv/logs/netify",
+                 "log_name": "netify-flows-"
+             }
          }
-       }
      }
      ```
-     若同时启用 `netify-sink-socket`，可在 `/etc/netifyd/netify-sink-socket.json` 配置通道监听地址（如 `"unix://${path_state_volatile}/netify-sink.sock"` 或 `"127.0.0.1:1780"`），并在 `/etc/netifyd/netify-proc-core.json` 的 `"sinks"` 下增加 `"sink-socket"` 对应通道。
+     若需同时启用 `netify-sink-socket`，依据官方 Schema `netify-config-sink-socket.json` 必须为每个启用通道指定 `bind_address`（支持 `unix://`、`tcp://`、`udp://`、`ws://`、`wss://`，且 Unix Socket 勿与 Agent API 默认路径 `/var/run/netifyd/netifyd.sock` 冲突）。OpenWrt 25.12 默认 `netify-sink-socket.json` 已预置 `"default"`（`"unix://${path_state_volatile}/netify-sink.sock"`）及禁用的 `"example-tcp"` / `"example-ws"` / `"example-wss"`；若要在 `netify-proc-core.json` 中启用 `"sink-socket"` 的通道（如 `"default"` 或 `"websocket"`），务必保证通道名在两个文件中一一对应。
 
-  6. **启动服务、验证与配置 30 天 / 1GB 双上限自动清理**
+  6. **启动服务、排查与配置 30 天 / 1GB 双上限自动清理**
      ```sh
      mkdir -p /srv/logs/netify
      /etc/init.d/netifyd enable
      /etc/init.d/netifyd restart
+     /etc/init.d/netifyd status
      netifyd -s
      ```
-     `netify-sink-log` 本身不限制总磁盘体积。固件已预置 [files/usr/bin/netify-log-rotate.sh](files/usr/bin/netify-log-rotate.sh)（与 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh)），均以脚本顶部可调参数 `KEEP_DAYS=30` 与 `MAX_SIZE_MB=1024`（1GB）**两者先到为准**；如输出的 JSON 为多行缩进格式而非单行 JSONL，请将该脚本顶部的 `FILTER_REGEX` 设为 `""`。在 `/etc/crontabs/root` 添加定时任务并启用 `cron`：
+     若未见日志输出或进程反复重启，按官方 OpenWrt 排障步骤检查系统日志或前台调试（注意 `Ctrl+C` 退出前台模式后再用 init 脚本启动）：
+     ```sh
+     logread | grep netifyd
+     /etc/init.d/netifyd stop && netifyd -d -vvv
+     ```
+     `netify-sink-log` 本身不限制总磁盘体积。固件已预置 [files/usr/bin/netify-log-rotate.sh](files/usr/bin/netify-log-rotate.sh)（与 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh)），均以脚本顶部可调参数 `KEEP_DAYS=30` 与 `MAX_SIZE_MB=1024`（1GB）**两者先到为准**；`stream-flows` 遥测 JSON 官方格式包含顶层 `"internal"` 布尔字段，但若设备实际生成的分片文件名或 JSON 缩进与默认规则不同，请按实际情况微调脚本顶部的 `SRC_REGEX` 与 `FILTER_REGEX`。在 `/etc/crontabs/root` 添加定时任务并启用 `cron`：
      ```sh
      */15 * * * * /usr/bin/netify-log-rotate.sh
      */15 * * * * /usr/bin/dnsmasq-log-rotate.sh
