@@ -20,7 +20,9 @@ uci set network.lan.netmask='255.255.255.0'
 # 设置所有网口可访问网页终端
 uci delete ttyd.@ttyd[0].interface 2>/dev/null
 
-# 设置 SSH
+# 设置 SSH：dropbear 服务已在构建时禁用，SSH 由 openssh-server 提供；
+# 监听地址与认证方式见 files/etc/ssh/sshd_config.d/10-custom.conf。
+# 下面一行保留给需要重新启用 dropbear 的场景。
 uci set dropbear.@dropbear[0].Interface='lan'
 
 uci commit

@@ -86,7 +86,9 @@ PACKAGES="$PACKAGES luci-i18n-nlbwmon-zh-cn"
 PACKAGES="$PACKAGES luci-i18n-uhttpd-zh-cn"
 PACKAGES="$PACKAGES luci-i18n-vlmcsd-zh-cn"
 PACKAGES="$PACKAGES luci-i18n-wol-zh-cn"
-# OpenSSH SFTP Server
+# OpenSSH Server：替代 dropbear，原生支持 ecdsa-sha2-nistp384/521 密钥登录
+PACKAGES="$PACKAGES openssh-server"
+# OpenSSH SFTP Server：为 sshd 提供 /usr/libexec/sftp-server（sftp 子系统）
 PACKAGES="$PACKAGES openssh-sftp-server"
 # Git
 PACKAGES="$PACKAGES git git-http"
@@ -214,7 +216,9 @@ fi
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building image with the following packages:"
 echo "$PACKAGES"
 
-if ! make image PROFILE="generic" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE=$PROFILE; then
+# dropbear 与 openssh-server 默认都监听 22 端口，这里禁用 dropbear 服务，
+# 但保留 dropbear 包（继续提供 ssh/scp/dbclient 客户端）。
+if ! make image PROFILE="generic" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE=$PROFILE DISABLED_SERVICES="dropbear"; then
     gha_error "x86-64/build.sh" "ImageBuilder 构建镜像失败" "make image 返回非零状态，请查看上方软件包依赖、软件源连通性或磁盘空间日志"
     echo "$(date '+%Y-%m-%d %H:%M:%S') - Error: Build failed!"
     exit 1

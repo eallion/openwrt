@@ -80,7 +80,7 @@
 固件内置的软件包由两部分合并而成：
 
 1. **官方软件源内置包（[x86-64/build.sh](x86-64/build.sh)）**
-   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
+   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-server`、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
 2. **第三方软件源与按需模块（[shell/apk-custom-packages.sh](shell/apk-custom-packages.sh)）**
    - 当 `CUSTOM_PACKAGES` 非空时，`x86-64/build.sh` 会自动拉取 `https://github.com/wukongdaily/apk.git` 并运行 `shell/apk-prepare-packages.sh` 解压其中第三方 `.run`/`.apk` 包供安装。
    - 若启用 `luci-app-openclash`，`x86-64/build.sh` 会补充下载 `clash_meta` 内核、`GeoIP.dat`、`GeoSite.dat` 及最新版 OpenClash APK；若启用 `luci-app-ssr-plus`，会自动下载 `mihomo` 内核至 `files/usr/bin/mihomo`。
@@ -93,13 +93,17 @@
 - **[files/etc/uci-defaults/99-custom.sh](files/etc/uci-defaults/99-custom.sh)**
   - 将默认防火墙 `@zone[1]`（WAN 区域）入站设为 `ACCEPT` 方便首次访问 WebUI；
   - 固定 LAN 口为静态 IP `192.168.0.1`（掩码 `255.255.255.0`）；
-  - 放开 `ttyd` 网页终端接口限制，并将 `dropbear` SSH 限制在 `lan` 接口；
+  - 放开 `ttyd` 网页终端接口限制；SSH/SFTP 由 `openssh-server` 提供（`dropbear` 服务已禁用），通过 `files/etc/ssh/sshd_config.d/10-custom.conf` 仅监听 LAN，并只允许 root 使用 ecdsa-384 公钥登录（禁用密码认证）；
   - 若固件包含 Docker（检测到 `dockerd`），自动创建 `docker` 防火墙区域（`172.16.0.0/12`）与 `docker <-> lan / wan` 转发规则；
   - 更新 `/etc/openwrt_release` 中的 `DISTRIB_DESCRIPTION`。
+- **[files/etc/uci-defaults/99-ssh.sh](files/etc/uci-defaults/99-ssh.sh)**
+  - 幂等写入默认 ecdsa-384 公钥到 `/root/.ssh/authorized_keys`，并修正 `/root/.ssh`（`700`）与 `authorized_keys`（`600`）权限；同时把 `/etc/ssh/sshd_config.d/` 与 `/root/.ssh/` 加入 `/etc/sysupgrade.conf`，保证 `sysupgrade` 保留数据时端口修改和新增公钥都不会丢失。
 - **[files/etc/uci-defaults/99-zz-dnsmasq.sh](files/etc/uci-defaults/99-zz-dnsmasq.sh)**
   - **解决痛点**：ImmortalWrt `default-settings-chn` 自带的 `99-default-settings`（按字典序 `99-d`）每次刷机都会向 `/etc/dnsmasq.conf` 无条件追加 `log-facility=/dev/null`。若用户同时在 `/etc/config/dhcp` 中设置了 `option logfacility`（例如用于对接 `syslog-ng` 或写日志文件），会导致 `dnsmasq` 报 `illegal repeated keyword` 启动失败并影响全网 DNS/DHCP。
   - **处理机制**：该脚本排在 `99-default-settings` 之后（`99-z`）运行，且遵循非破坏原则：**仅当检测到 UCI `/etc/config/dhcp` 已配置非空 `logfacility` 时**，才精准删除 `/etc/dnsmasq.conf` 中的 `log-facility=/dev/null` 行，未配置日志时保留系统原有静音行为。
   - **配套日志轮转**：若将 `option logfacility` 指向 `/srv/logs/dnsmasq/dnsmasq.log`，可配合固件预置的 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh) 加入 `cron`（如 `*/15 * * * * /usr/bin/dnsmasq-log-rotate.sh`），实现“最多保留 `KEEP_DAYS=30` 天、且目录总容量不超过 `MAX_SIZE_MB=1024`（1GB），先到先清理”（超过 `ROTATE_SIZE_MB=100` 自动切分并压缩，参数可在脚本顶部修改）。
+
+> **SSH 端口与刷机保留配置**：构建中默认使用 `22` 端口，不写死端口。如需改端口，在设备上编辑 `/etc/ssh/sshd_config.d/10-custom.conf`，追加一行 `Port 2222` 后执行 `/etc/init.d/sshd restart`。`files/etc/uci-defaults/99-ssh.sh` 已把 `/etc/ssh/sshd_config.d/` 与 `/root/.ssh/` 写入 `/etc/sysupgrade.conf`，因此 `sysupgrade` 保留数据时端口修改与新增公钥都会保留。
 
 ---
 
