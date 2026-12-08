@@ -71,25 +71,19 @@ PACKAGES=""
 PACKAGES="$PACKAGES bind-dig"
 PACKAGES="$PACKAGES curl"
 PACKAGES="$PACKAGES irqbalance"
-PACKAGES="$PACKAGES luci-app-autoreboot"
-PACKAGES="$PACKAGES luci-app-homeproxy"
-PACKAGES="$PACKAGES luci-app-netdata"
-PACKAGES="$PACKAGES luci-app-nlbwmon"
-PACKAGES="$PACKAGES luci-app-uhttpd"
-PACKAGES="$PACKAGES luci-app-vlmcsd"
-PACKAGES="$PACKAGES luci-app-wol"
 PACKAGES="$PACKAGES nlbwmon"
-PACKAGES="$PACKAGES luci-i18n-autoreboot-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-homeproxy-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-netdata-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-nlbwmon-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-uhttpd-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-vlmcsd-zh-cn"
-PACKAGES="$PACKAGES luci-i18n-wol-zh-cn"
+
+PACKAGES="$PACKAGES luci-app-autoreboot luci-i18n-autoreboot-zh-cn"
+PACKAGES="$PACKAGES luci-app-homeproxy luci-i18n-homeproxy-zh-cn"
+PACKAGES="$PACKAGES luci-app-netdata luci-i18n-netdata-zh-cn"
+PACKAGES="$PACKAGES luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn"
+PACKAGES="$PACKAGES luci-app-ttyd luci-i18n-ttyd-zh-cn"
+PACKAGES="$PACKAGES luci-app-uhttpd luci-i18n-uhttpd-zh-cn"
+PACKAGES="$PACKAGES luci-app-vlmcsd luci-i18n-vlmcsd-zh-cn"
+PACKAGES="$PACKAGES luci-app-wol luci-i18n-wol-zh-cn"
+
 # OpenSSH Server：替代 dropbear，原生支持 ecdsa-sha2-nistp384/521 密钥登录
-PACKAGES="$PACKAGES openssh-server"
-# OpenSSH SFTP Server：为 sshd 提供 /usr/libexec/sftp-server（sftp 子系统）
-PACKAGES="$PACKAGES openssh-sftp-server"
+PACKAGES="$PACKAGES openssh-server openssh-sftp-server openssh-client openssh-sftp-client"
 # Git
 PACKAGES="$PACKAGES git git-http"
 # TCP BBR
@@ -114,58 +108,10 @@ if [ "$INCLUDE_DOCKER" = "yes" ]; then
     echo "已添加 Docker 插件: luci-i18n-dockerman-zh-cn"
 fi
 
-# 若构建 openclash 则补充内核与规则库
-if echo "$PACKAGES" | grep -q "luci-app-openclash"; then
-    echo "已选择 luci-app-openclash，正在下载内核与规则库..."
-    mkdir -p files/etc/openclash/core
-    META_URL="https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-amd64-v1.tar.gz"
-    if ! http_fetch_to_file "$META_URL" /tmp/clash_meta.tar.gz || ! tar xOvzf /tmp/clash_meta.tar.gz > files/etc/openclash/core/clash_meta; then
-        rm -f /tmp/clash_meta.tar.gz
-        gha_error "x86-64/build.sh" "OpenClash 内核下载或解压失败" "${LAST_HTTP_REASON:-无法获取 clash_meta 内核}"
-        exit 1
-    fi
-    rm -f /tmp/clash_meta.tar.gz
-    chmod +x files/etc/openclash/core/clash_meta
-    if ! http_fetch_to_file "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" files/etc/openclash/GeoIP.dat; then
-        gha_error "x86-64/build.sh" "OpenClash GeoIP 下载失败" "$LAST_HTTP_REASON"
-        exit 1
-    fi
-    if ! http_fetch_to_file "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" files/etc/openclash/GeoSite.dat; then
-        gha_error "x86-64/build.sh" "OpenClash GeoSite 下载失败" "$LAST_HTTP_REASON"
-        exit 1
-    fi
-    if ! resolve_github_latest_release "vernesong/OpenClash" "x86-64/build.sh" "OpenClash"; then
-        gha_error "x86-64/build.sh" "OpenClash Release 解析失败" "${LAST_HTTP_REASON:-无法解析 vernesong/OpenClash 最新版本}"
-        exit 1
-    fi
-    if [ "$IS_2410" -eq 1 ]; then
-        OPENCLASH_EXT="ipk"
-    else
-        OPENCLASH_EXT="apk"
-    fi
-    URL=$(printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E "\.${OPENCLASH_EXT}$" | head -n1 || true)
-    if [ -n "$URL" ]; then
-        echo "下载 OpenClash 最新 ${OPENCLASH_EXT}: $URL"
-        if ! http_fetch_to_file "$URL" "/home/build/immortalwrt/packages/$(basename "$URL")"; then
-            gha_error "x86-64/build.sh" "OpenClash 插件包下载失败" "$LAST_HTTP_REASON"
-            exit 1
-        fi
-    else
-        gha_warn "x86-64/build.sh" "OpenClash 资产未匹配" "在 vernesong/OpenClash (${GITHUB_LATEST_TAG:-unknown}) 未匹配到 .${OPENCLASH_EXT}，将使用软件源现有版本"
-    fi
-fi
-
 # EasyTier 模块
 if echo "$PACKAGES" | grep -q "luci-app-easytier"; then
     if [ -f shell/easytier.sh ]; then
         bash shell/easytier.sh || exit 1
-    fi
-fi
-
-# TrafficCtl 模块
-if echo "$PACKAGES" | grep -q "trafficctl"; then
-    if [ -f shell/trafficctl.sh ]; then
-        bash shell/trafficctl.sh || exit 1
     fi
 fi
 

@@ -1,5 +1,8 @@
 # OpenWrt (ImmortalWrt) ImageBuilder
 
+> [!WARNING]
+> 本仓库构建的固件预置了作者的个人 SSH 公钥（[files/root/.ssh/authorized_keys](files/root/.ssh/authorized_keys)），并已禁用密码登录，**请勿直接安装使用**。如需使用，请将[该文件](files/root/.ssh/authorized_keys)替换为自己的公钥。
+
 基于 GitHub Actions 与 `immortalwrt/imagebuilder` 容器自动化构建 ImmortalWrt 25.12（`x86-64`、`ext4`、EFI）固件镜像的工作流仓库，支持自定义根分区大小、可选 Docker 及按需启用第三方 APK 独立模块。
 
 [![GitHub](https://img.shields.io/github/license/wukongdaily/AutoBuildImmortalWrt.svg?label=LICENSE&logo=github&logoColor=%20)](https://github.com/wukongdaily/AutoBuildImmortalWrt/blob/master/LICENSE) [![build-x86-64-immortalwrt-25.12](https://github.com/eallion/openwrt/actions/workflows/build-x86-64-25.12.yml/badge.svg?branch=wukongdaily%2FAutoBuildImmortalWrt)](https://github.com/eallion/openwrt/actions/workflows/build-x86-64-25.12.yml)
@@ -44,7 +47,6 @@
 | [shell/apk-prepare-packages.sh](shell/apk-prepare-packages.sh) | 解压整理来自第三方仓库（`wukongdaily/apk.git`）的 `.run` 与 `.apk` 软件包 |
 | [shell/module-common.sh](shell/module-common.sh) | 独立模块公共库：GitHub API/网页双通道回退、HTTP 错误与限流诊断、`apk adbdump` 重命名与索引更新 |
 | [shell/easytier.sh](shell/easytier.sh) | EasyTier 独立模块安装脚本 |
-| [shell/trafficctl.sh](shell/trafficctl.sh) | TrafficCtl 套件独立模块安装脚本 |
 | [shell/carbon.sh](shell/carbon.sh) | Carbon 主题 APK 与公钥独立模块安装脚本 |
 | [shell/netify.sh](shell/netify.sh) | Netify Agent v5 套件、验签公钥及首启检查脚本注入模块 |
 | [shell/cloudflared.sh](shell/cloudflared.sh) | Cloudflared 最新版静态二进制重打包独立模块 |
@@ -83,7 +85,7 @@
    默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-server`、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
 2. **第三方软件源与按需模块（[shell/apk-custom-packages.sh](shell/apk-custom-packages.sh)）**
    - 当 `CUSTOM_PACKAGES` 非空时，`x86-64/build.sh` 会自动拉取 `https://github.com/wukongdaily/apk.git` 并运行 `shell/apk-prepare-packages.sh` 解压其中第三方 `.run`/`.apk` 包供安装。
-   - 若启用 `luci-app-openclash`，`x86-64/build.sh` 会补充下载 `clash_meta` 内核、`GeoIP.dat`、`GeoSite.dat` 及最新版 OpenClash APK；若启用 `luci-app-ssr-plus`，会自动下载 `mihomo` 内核至 `files/usr/bin/mihomo`。
+   - 若启用 `luci-app-ssr-plus`，`x86-64/build.sh` 会自动下载 `mihomo` 内核至 `files/usr/bin/mihomo`。
    - **独立模块联动**：启用下述独立模块中的包名后，无需手动运行对应脚本，`x86-64/build.sh` 会在 `make image` 前按关键字自动触发对应 `shell/*.sh`。
 
 ### 3. 首次启动初始化脚本
@@ -116,7 +118,6 @@
 | 模块 | 脚本路径 | 来源类型 | 触发关键字 | 当前默认 |
 | --- | --- | --- | --- | --- |
 | EasyTier | [shell/easytier.sh](shell/easytier.sh) | 官方源未收录 | `luci-app-easytier` | 启用 |
-| TrafficCtl | [shell/trafficctl.sh](shell/trafficctl.sh) | 官方源未收录 | `trafficctl` | 注释 |
 | Carbon 主题 | [shell/carbon.sh](shell/carbon.sh) | 官方源未收录 | `luci-theme-carbon` | 启用 |
 | Netify Agent v5 | [shell/netify.sh](shell/netify.sh) | 官方源仅含旧版 4.x | `netify` | 启用 |
 | Cloudflared | [shell/cloudflared.sh](shell/cloudflared.sh) | 官方骨架 + 上游最新二进制重打包 | `cloudflared` | 注释 |
@@ -140,30 +141,7 @@
   - 固件已预装核心程序 `easytier` 与中文界面，无需在 LuCI 手动上传二进制文件。
   - 登录 LuCI 后进入 **VPN -> EasyTier**（对应 UCI `/etc/config/easytier` 与核心目录 `/etc/easytier/`），配置网络名称、密钥与对等节点并保存应用即可，init 脚本会自动管理 `tun0` 与防火墙规则。
 
-#### 2. TrafficCtl（`shell/trafficctl.sh`）
-
-- **上游仓库**：https://github.com/YusDyr/luci-app-trafficctl
-- **构建配置**（`shell/apk-custom-packages.sh`）：
-  ```bash
-  CUSTOM_PACKAGES="$CUSTOM_PACKAGES conntrack tc-full kmod-sched-core kmod-ifb iw hostapd-utils trafficctl-full trafficctl-telegram luci-app-trafficctl luci-i18n-trafficctl-zh-cn"
-  ```
-- **模块机制**：
-  - 从 GitHub Releases `latest` 拉取 OpenWrt 25.12 SDK 构建的全量 APK，经 `apk adbdump` 规范重命名注入构建目录。
-  - 上游 `v2.3.0+` 起 `luci-app-trafficctl` 依赖 `trafficctl-full`；如需流量整形与无线设备信息识别，需保留 `tc-full`、`kmod-sched-core`、`kmod-ifb`、`iw`、`hostapd-utils` 等依赖。
-- **配置与使用**：
-  - 刷机后在 LuCI 管理单设备监控、流量限速整形、规则封禁与 Telegram 通知（如已安装 `trafficctl-telegram`）。
-  - 可在路由器 SSH 终端通过 `/usr/sbin/trafficctl` 直接排查状态：
-    ```sh
-    trafficctl summary          # 查看活跃设备汇总
-    trafficctl device           # 查看单设备连接明细
-    trafficctl totals           # 查看累计流量统计
-    trafficctl bytes            # 查看 conntrack 字节计数
-    trafficctl ifaces           # 查看接口计数与角色映射
-    trafficctl ratelimit-stats  # 查看 nft 限速丢包统计
-    trafficctl shape-stats      # 查看流量整形统计
-    ```
-
-#### 3. Carbon 主题（`shell/carbon.sh`）
+#### 2. Carbon 主题（`shell/carbon.sh`）
 
 - **上游仓库**：https://github.com/mrjoechen/luci-theme-carbon
 - **构建配置**（`shell/apk-custom-packages.sh`）：
@@ -176,7 +154,7 @@
   - 刷机后在 LuCI **系统 -> 系统 -> 语言和界面（Language and Style）** 将主题切换为 **Carbon** 并保存应用。
   - 支持实时仪表盘卡片、Simple / Pro 导航切换、侧边栏折叠快捷键（`Ctrl` / `Cmd` + `\`）、深浅色模式及设备速度识别（默认配合 `nlbwmon` 或可选 `nftables` 采样）。
 
-#### 4. Netify Agent v5（`shell/netify.sh`）
+#### 3. Netify Agent v5（`shell/netify.sh`）
 
 - **官方安装文档**：https://www.netify.ai/documentation/agent/v5/install/agent/openwrt
 - **官方软件源**：https://download.netify.ai/5/openwrt/25.12/x86/ （包架构 `x86_64`；ImmortalWrt 25.12 官方源仅提供旧版 `netifyd` 4.x，不包含 5.x 核心及插件体系）
@@ -326,7 +304,7 @@
 
 ### 二、跟踪上游最新二进制重打包的模块
 
-#### 5. Cloudflared（`shell/cloudflared.sh`）
+#### 4. Cloudflared（`shell/cloudflared.sh`）
 
 - **上游仓库**：https://github.com/cloudflare/cloudflared （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-cloudflared`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -336,7 +314,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `cloudflared` APK 骨架（保留 `init.d` 服务、默认配置与安装脚本），替换为 GitHub Releases 最新 `cloudflared-linux-amd64` 静态二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `cloudflared-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务 -> Cloudflare Tunnel**（或 `/etc/config/cloudflared`、`/etc/cloudflared/config.yml`）中配置 Tunnel Token 或本地 Ingress 规则并启用服务。
 
-#### 6. DDNS-GO（`shell/ddns-go.sh`）
+#### 5. DDNS-GO（`shell/ddns-go.sh`）
 
 - **上游仓库**：https://github.com/jeessy2/ddns-go （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-ddns-go`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
