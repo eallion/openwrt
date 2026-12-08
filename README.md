@@ -51,6 +51,7 @@
 | [shell/netify.sh](shell/netify.sh) | Netify Agent v5 套件、验签公钥及首启检查脚本注入模块 |
 | [shell/cloudflared.sh](shell/cloudflared.sh) | Cloudflared 最新版静态二进制重打包独立模块 |
 | [shell/ddns-go.sh](shell/ddns-go.sh) | DDNS-GO 最新版静态二进制重打包独立模块 |
+| [shell/tailscale.sh](shell/tailscale.sh) | Tailscale 最新版静态二进制重打包独立模块（替代 feed 旧版） |
 | [files/etc/uci-defaults/99-custom.sh](files/etc/uci-defaults/99-custom.sh) | 固件首次启动默认网络、防火墙、SSH 与 Docker 区域初始化脚本 |
 | [files/etc/uci-defaults/99-zz-dnsmasq.sh](files/etc/uci-defaults/99-zz-dnsmasq.sh) | 在 `99-default-settings` 之后执行，仅当 UCI 配置了 `logfacility` 时移除冲突的 `log-facility=/dev/null` |
 | [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh) | 预置到 `/usr/bin/`：`dnsmasq` 日志轮转与清理脚本（30 天 / 1GB 双上限先到为准，参数可调） |
@@ -95,23 +96,25 @@
 - **[files/etc/uci-defaults/99-custom.sh](files/etc/uci-defaults/99-custom.sh)**
   - 将默认防火墙 `@zone[1]`（WAN 区域）入站设为 `ACCEPT` 方便首次访问 WebUI；
   - 固定 LAN 口为静态 IP `192.168.0.1`（掩码 `255.255.255.0`）；
-  - 放开 `ttyd` 网页终端接口限制；SSH/SFTP 由 `openssh-server` 提供（`dropbear` 服务已禁用），通过 `files/etc/ssh/sshd_config.d/10-custom.conf` 仅监听 LAN，并只允许 root 使用 ecdsa-384 公钥登录（禁用密码认证）；
+  - SSH/SFTP 由 `openssh-server` 提供（`dropbear` 服务已禁用），通过 `files/etc/ssh/sshd_config.d/10-custom.conf` 仅监听 LAN，并只允许 root 使用 ecdsa-384 公钥登录（禁用密码认证）；
   - 若固件包含 Docker（检测到 `dockerd`），自动创建 `docker` 防火墙区域（`172.16.0.0/12`）与 `docker <-> lan / wan` 转发规则；
   - 更新 `/etc/openwrt_release` 中的 `DISTRIB_DESCRIPTION`。
 - **[files/etc/uci-defaults/99-ssh.sh](files/etc/uci-defaults/99-ssh.sh)**
-  - 幂等写入默认 ecdsa-384 公钥到 `/root/.ssh/authorized_keys`，并修正 `/root/.ssh`（`700`）与 `authorized_keys`（`600`）权限；同时把 `/etc/ssh/sshd_config.d/` 与 `/root/.ssh/` 加入 `/etc/sysupgrade.conf`，保证 `sysupgrade` 保留数据时端口修改和新增公钥都不会丢失。
+  - 幂等写入默认 ecdsa-384 公钥到 `/root/.ssh/authorized_keys`，并修正 `/root/.ssh`（`700`）与 `authorized_keys`（`600`）权限；`openssh-server` 自带 `/lib/upgrade/keep.d/openssh-server`，已覆盖 `/etc/ssh/sshd_config.d/` 与 `/root/.ssh/authorized_keys`，无需再重复写入 `/etc/sysupgrade.conf`。
 - **[files/etc/uci-defaults/99-zz-dnsmasq.sh](files/etc/uci-defaults/99-zz-dnsmasq.sh)**
   - **解决痛点**：ImmortalWrt `default-settings-chn` 自带的 `99-default-settings`（按字典序 `99-d`）每次刷机都会向 `/etc/dnsmasq.conf` 无条件追加 `log-facility=/dev/null`。若用户同时在 `/etc/config/dhcp` 中设置了 `option logfacility`（例如用于对接 `syslog-ng` 或写日志文件），会导致 `dnsmasq` 报 `illegal repeated keyword` 启动失败并影响全网 DNS/DHCP。
   - **处理机制**：该脚本排在 `99-default-settings` 之后（`99-z`）运行，且遵循非破坏原则：**仅当检测到 UCI `/etc/config/dhcp` 已配置非空 `logfacility` 时**，才精准删除 `/etc/dnsmasq.conf` 中的 `log-facility=/dev/null` 行，未配置日志时保留系统原有静音行为。
   - **配套日志轮转**：若将 `option logfacility` 指向 `/srv/logs/dnsmasq/dnsmasq.log`，可配合固件预置的 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh) 加入 `cron`（如 `*/15 * * * * /usr/bin/dnsmasq-log-rotate.sh`），实现“最多保留 `KEEP_DAYS=30` 天、且目录总容量不超过 `MAX_SIZE_MB=1024`（1GB），先到先清理”（超过 `ROTATE_SIZE_MB=100` 自动切分并压缩，参数可在脚本顶部修改）。
 
-> **SSH 端口与刷机保留配置**：构建中默认使用 `22` 端口，不写死端口。如需改端口，在设备上编辑 `/etc/ssh/sshd_config.d/10-custom.conf`，追加一行 `Port 2222` 后执行 `/etc/init.d/sshd restart`。`files/etc/uci-defaults/99-ssh.sh` 已把 `/etc/ssh/sshd_config.d/` 与 `/root/.ssh/` 写入 `/etc/sysupgrade.conf`，因此 `sysupgrade` 保留数据时端口修改与新增公钥都会保留。
+> **SSH 端口与刷机保留配置**：构建中默认使用 `22` 端口，不写死端口。如需改端口，在设备上编辑 `/etc/ssh/sshd_config.d/10-custom.conf`，追加一行 `Port 2222` 后执行 `/etc/init.d/sshd restart`。`openssh-server` 自带 `/lib/upgrade/keep.d/openssh-server`，已把该目录与 `authorized_keys` 纳入 sysupgrade 备份，因此保留数据刷机时端口修改与公钥都会保留。
 
 ---
 
 ## 独立模块配置与使用说明
 
 所有独立模块均通过 [shell/apk-custom-packages.sh](shell/apk-custom-packages.sh) 中的 `CUSTOM_PACKAGES` 控制启用（取消注释）与禁用（加 `#` 注释），并通过 [shell/module-common.sh](shell/module-common.sh) 实现 GitHub API 限流检测回退、HTTP 诊断与包名规范化。**未启用时不会向固件注入任何对应文件或配置。**
+
+> 例外：Tailscale 是官方源已收录但版本滞后的组件，直接在 [x86-64/build.sh](x86-64/build.sh) 的 `PACKAGES` 中默认启用，由 [shell/tailscale.sh](shell/tailscale.sh) 在构建期自动重打包上游最新版，不需要在 `shell/apk-custom-packages.sh` 中重复添加。
 
 ### 模块总览
 
@@ -122,6 +125,7 @@
 | Netify Agent v5 | [shell/netify.sh](shell/netify.sh) | 官方源仅含旧版 4.x | `netify` | 启用 |
 | Cloudflared | [shell/cloudflared.sh](shell/cloudflared.sh) | 官方骨架 + 上游最新二进制重打包 | `cloudflared` | 注释 |
 | DDNS-GO | [shell/ddns-go.sh](shell/ddns-go.sh) | 官方骨架 + 上游最新二进制重打包 | `ddns-go` | 注释 |
+| Tailscale | [shell/tailscale.sh](shell/tailscale.sh) | 官方骨架 + 上游最新静态二进制重打包 | `tailscale` | 启用（内置） |
 
 ---
 
@@ -323,6 +327,19 @@
   ```
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `ddns-go` APK 骨架，替换为 GitHub Releases 最新 `linux_x86_64` 二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `ddns-go-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务** 中启用 DDNS-GO（UCI 配置位于 `/etc/config/ddns-go`，默认以 `ddns-go` 用户读取 `/etc/ddns-go/config.yaml` 并监听 `[::]:9876`）；启用后在浏览器访问 `http://路由IP:9876` 配置 DNS 服务商与域名同步规则。
+
+#### 6. Tailscale（`shell/tailscale.sh`）
+
+- **上游来源**：https://pkgs.tailscale.com/stable/ （纯静态 `tailscale_<ver>_amd64.tgz`，配合 ImmortalWrt 25.12 官方 `tailscale` APK 骨架与 `luci-app-tailscale-community`）
+- **构建配置**（`x86-64/build.sh`，默认启用，不需要在 `shell/apk-custom-packages.sh` 中重复添加）：
+  ```bash
+  PACKAGES="$PACKAGES luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tailscale"
+  ```
+- **模块机制**：从当前 ImmortalWrt 25.12 源提取官方 `tailscale` APK 骨架（保留 `init.d` 服务、`/etc/config/tailscale`、`/etc/tailscale/` conffiles、官方自带的 `/lib/upgrade/keep.d/tailscale` 与安装脚本），用 `pkgs.tailscale.com/stable` 最新静态包替换 `/usr/sbin/tailscaled` 与 `/usr/sbin/tailscale`；上游静态包的 `tailscaled` 不带 CLI，因此两个二进制都要安装。构建期 `strip` 后使用 `apk mkpkg` 重打包为 `tailscale-<upstream_ver>-r99.apk`。
+- **为什么不用 feed 自带版本**：ImmortalWrt 25.12.2 的 `tailscale` 为 `1.104.1-r1`，OpenWrt 25.12.2 为 `1.104.6-r1`，而该模块始终跟随上游 stable（如 `1.106.4`）。
+- **配置与使用**：在 LuCI **服务 -> Tailscale**（或 `/etc/config/tailscale`）中登录并启用；建议把 Hostname 固定为 `immortalwrt`。
+- **刷机保留**：官方 `tailscale` 包自带 `/lib/upgrade/keep.d/tailscale`（内容为 `/etc/tailscale/`），重打包时会原样保留，仓库不再额外维护同名 keep.d 文件；保留配置刷机即可让节点身份与 prefs（含 `--hostname`）不丢失，不要执行 `sysupgrade -n`。
+- **体积说明**：上游静态二进制未裁剪，安装后约 76MB；模块会在构建期用 `strip -s` 压到约 54MB（生成的 `.apk` 约 20MB）。若宿主机无 `strip` 会自动回退为原始二进制。
 
 ---
 

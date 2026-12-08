@@ -56,7 +56,8 @@
 # WireGuard
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-proto-wireguard"
 
-# Tailscale
+# Tailscale（已内置在 x86-64/build.sh 的 PACKAGES 中，由 shell/tailscale.sh
+# 在构建期重打包上游最新版；这里保持注释，避免重复添加）
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn"
 
 # Zerotier

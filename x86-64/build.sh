@@ -143,6 +143,13 @@ if echo "$PACKAGES" | grep -q "ddns-go"; then
     fi
 fi
 
+# Tailscale 模块（用上游最新静态二进制重打包，替代 feed 中的旧版本）
+if echo "$PACKAGES" | grep -q "tailscale"; then
+    if [ -f shell/tailscale.sh ]; then
+        bash shell/tailscale.sh || exit 1
+    fi
+fi
+
 # 若构建 ssr-plus 则补充 mihomo 内核
 if echo "$PACKAGES" | grep -q "luci-app-ssr-plus"; then
     echo "已选择 luci-app-ssr-plus，正在下载 mihomo 内核..."
