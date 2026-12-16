@@ -1,8 +1,5 @@
 # OpenWrt (ImmortalWrt) ImageBuilder
 
-> [!WARNING]
-> 本仓库构建的固件预置了作者的个人 SSH 公钥（[files/root/.ssh/authorized_keys](files/root/.ssh/authorized_keys)），并已禁用密码登录，**请勿直接安装使用**。如需使用，请将[该文件](files/root/.ssh/authorized_keys)替换为自己的公钥。
-
 基于 GitHub Actions 与 `immortalwrt/imagebuilder` 容器自动化构建 ImmortalWrt 25.12（`x86-64`、`ext4`、EFI）固件镜像的工作流仓库，支持自定义根分区大小、可选 Docker 及按需启用第三方 APK 独立模块。
 
 [![GitHub](https://img.shields.io/github/license/wukongdaily/AutoBuildImmortalWrt.svg?label=LICENSE&logo=github&logoColor=%20)](https://github.com/wukongdaily/AutoBuildImmortalWrt/blob/master/LICENSE) [![build-x86-64-immortalwrt-25.12](https://github.com/eallion/openwrt/actions/workflows/build-x86-64-25.12.yml/badge.svg?branch=wukongdaily%2FAutoBuildImmortalWrt)](https://github.com/eallion/openwrt/actions/workflows/build-x86-64-25.12.yml)
@@ -48,6 +45,7 @@
 | [shell/module-common.sh](shell/module-common.sh) | 独立模块公共库：GitHub API/网页双通道回退、HTTP 错误与限流诊断、`apk adbdump` 重命名与索引更新 |
 | [shell/easytier.sh](shell/easytier.sh) | EasyTier 独立模块安装脚本 |
 | [shell/carbon.sh](shell/carbon.sh) | Carbon 主题 APK 与公钥独立模块安装脚本 |
+| [shell/maofan.sh](shell/maofan.sh) | MaoFan 主题套件 APK、验签公钥与 STUN 二进制独立模块安装脚本 |
 | [shell/netify.sh](shell/netify.sh) | Netify Agent v5 套件、验签公钥及首启检查脚本注入模块 |
 | [shell/cloudflared.sh](shell/cloudflared.sh) | Cloudflared 最新版静态二进制重打包独立模块 |
 | [shell/ddns-go.sh](shell/ddns-go.sh) | DDNS-GO 最新版静态二进制重打包独立模块 |
@@ -83,7 +81,7 @@
 固件内置的软件包由两部分合并而成：
 
 1. **官方软件源内置包（[x86-64/build.sh](x86-64/build.sh)）**
-   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-server`、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
+   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
 2. **第三方软件源与按需模块（[shell/apk-custom-packages.sh](shell/apk-custom-packages.sh)）**
    - 当 `CUSTOM_PACKAGES` 非空时，`x86-64/build.sh` 会自动拉取 `https://github.com/wukongdaily/apk.git` 并运行 `shell/apk-prepare-packages.sh` 解压其中第三方 `.run`/`.apk` 包供安装。
    - 若启用 `luci-app-ssr-plus`，`x86-64/build.sh` 会自动下载 `mihomo` 内核至 `files/usr/bin/mihomo`。
@@ -96,17 +94,15 @@
 - **[files/etc/uci-defaults/99-custom.sh](files/etc/uci-defaults/99-custom.sh)**
   - 将默认防火墙 `@zone[1]`（WAN 区域）入站设为 `ACCEPT` 方便首次访问 WebUI；
   - 固定 LAN 口为静态 IP `192.168.0.1`（掩码 `255.255.255.0`）；
-  - SSH/SFTP 由 `openssh-server` 提供（`dropbear` 服务已禁用），通过 `files/etc/ssh/sshd_config.d/10-custom.conf` 仅监听 LAN，并只允许 root 使用 ecdsa-384 公钥登录（禁用密码认证）；
+  - 将 dropbear SSH 限制在 `lan` 接口；SFTP 由 `openssh-sftp-server` 提供 `/usr/libexec/sftp-server`；
   - 若固件包含 Docker（检测到 `dockerd`），自动创建 `docker` 防火墙区域（`172.16.0.0/12`）与 `docker <-> lan / wan` 转发规则；
   - 更新 `/etc/openwrt_release` 中的 `DISTRIB_DESCRIPTION`。
-- **[files/etc/uci-defaults/99-ssh.sh](files/etc/uci-defaults/99-ssh.sh)**
-  - 幂等写入默认 ecdsa-384 公钥到 `/root/.ssh/authorized_keys`，并修正 `/root/.ssh`（`700`）与 `authorized_keys`（`600`）权限；`openssh-server` 自带 `/lib/upgrade/keep.d/openssh-server`，已覆盖 `/etc/ssh/sshd_config.d/` 与 `/root/.ssh/authorized_keys`，无需再重复写入 `/etc/sysupgrade.conf`。
 - **[files/etc/uci-defaults/99-zz-dnsmasq.sh](files/etc/uci-defaults/99-zz-dnsmasq.sh)**
   - **解决痛点**：ImmortalWrt `default-settings-chn` 自带的 `99-default-settings`（按字典序 `99-d`）每次刷机都会向 `/etc/dnsmasq.conf` 无条件追加 `log-facility=/dev/null`。若用户同时在 `/etc/config/dhcp` 中设置了 `option logfacility`（例如用于对接 `syslog-ng` 或写日志文件），会导致 `dnsmasq` 报 `illegal repeated keyword` 启动失败并影响全网 DNS/DHCP。
   - **处理机制**：该脚本排在 `99-default-settings` 之后（`99-z`）运行，且遵循非破坏原则：**仅当检测到 UCI `/etc/config/dhcp` 已配置非空 `logfacility` 时**，才精准删除 `/etc/dnsmasq.conf` 中的 `log-facility=/dev/null` 行，未配置日志时保留系统原有静音行为。
   - **配套日志轮转**：若将 `option logfacility` 指向 `/srv/logs/dnsmasq/dnsmasq.log`，可配合固件预置的 [files/usr/bin/dnsmasq-log-rotate.sh](files/usr/bin/dnsmasq-log-rotate.sh) 加入 `cron`（如 `*/15 * * * * /usr/bin/dnsmasq-log-rotate.sh`），实现“最多保留 `KEEP_DAYS=30` 天、且目录总容量不超过 `MAX_SIZE_MB=1024`（1GB），先到先清理”（超过 `ROTATE_SIZE_MB=100` 自动切分并压缩，参数可在脚本顶部修改）。
 
-> **SSH 端口与刷机保留配置**：构建中默认使用 `22` 端口，不写死端口。如需改端口，在设备上编辑 `/etc/ssh/sshd_config.d/10-custom.conf`，追加一行 `Port 2222` 后执行 `/etc/init.d/sshd restart`。`openssh-server` 自带 `/lib/upgrade/keep.d/openssh-server`，已把该目录与 `authorized_keys` 纳入 sysupgrade 备份，因此保留数据刷机时端口修改与公钥都会保留。
+> **SSH 端口与刷机保留配置**：构建中默认使用 `22` 端口，不写死端口。如需改端口，在设备上编辑 `/etc/config/dropbear`，修改或添加 `option Port '2222'` 后执行 `/etc/init.d/dropbear restart`。`dropbear` 自带 `/lib/upgrade/keep.d/dropbear`，已把 `/etc/dropbear/authorized_keys` 与 host key 纳入 sysupgrade 备份，`/etc/config/dropbear` 为 conffile，因此保留数据刷机时端口修改与公钥都会保留。
 
 ---
 
@@ -121,7 +117,8 @@
 | 模块 | 脚本路径 | 来源类型 | 触发关键字 | 当前默认 |
 | --- | --- | --- | --- | --- |
 | EasyTier | [shell/easytier.sh](shell/easytier.sh) | 官方源未收录 | `luci-app-easytier` | 启用 |
-| Carbon 主题 | [shell/carbon.sh](shell/carbon.sh) | 官方源未收录 | `luci-theme-carbon` | 启用 |
+| Carbon 主题 | [shell/carbon.sh](shell/carbon.sh) | 官方源未收录 | `luci-theme-carbon` | 注释 |
+| MaoFan 主题 | [shell/maofan.sh](shell/maofan.sh) | 官方源未收录（第三方签名 APK） | `luci-theme-maofan` | 启用 |
 | Netify Agent v5 | [shell/netify.sh](shell/netify.sh) | 官方源仅含旧版 4.x | `netify` | 启用 |
 | Cloudflared | [shell/cloudflared.sh](shell/cloudflared.sh) | 官方骨架 + 上游最新二进制重打包 | `cloudflared` | 注释 |
 | DDNS-GO | [shell/ddns-go.sh](shell/ddns-go.sh) | 官方骨架 + 上游最新二进制重打包 | `ddns-go` | 注释 |
@@ -148,7 +145,7 @@
 #### 2. Carbon 主题（`shell/carbon.sh`）
 
 - **上游仓库**：https://github.com/mrjoechen/luci-theme-carbon
-- **构建配置**（`shell/apk-custom-packages.sh`）：
+- **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
   ```bash
   CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-carbon"
   ```
@@ -158,7 +155,27 @@
   - 刷机后在 LuCI **系统 -> 系统 -> 语言和界面（Language and Style）** 将主题切换为 **Carbon** 并保存应用。
   - 支持实时仪表盘卡片、Simple / Pro 导航切换、侧边栏折叠快捷键（`Ctrl` / `Cmd` + `\`）、深浅色模式及设备速度识别（默认配合 `nlbwmon` 或可选 `nftables` 采样）。
 
-#### 3. Netify Agent v5（`shell/netify.sh`）
+#### 3. MaoFan 主题（`shell/maofan.sh`）
+
+- **上游仓库**：https://github.com/eallion/luci-theme-maofan （同步自 https://github.com/huladabang/luci-theme-maofan）
+- **构建配置**（`shell/apk-custom-packages.sh`）：
+  ```bash
+  CUSTOM_PACKAGES="$CUSTOM_PACKAGES maofan-data luci-app-maofan luci-theme-maofan"
+  ```
+- **模块机制**：
+  - 从 GitHub Releases `latest` 解析并下载三个已签名 APK（`maofan-data`、`luci-app-maofan`、`luci-theme-maofan`），通过 `apk adbdump` 按 `<name>-<version>.apk` 规范重命名后注入 `/home/build/immortalwrt/packages/`；
+  - 下载 `maofan-apk.pub` 写入 `files/etc/apk/keys/maofan-apk.pub` 与构建期 `/home/build/immortalwrt/keys/maofan-apk.pub`；
+  - 下载 x86_64 静态二进制 `maofan-stun-linux-amd64`，校验 ELF 头后注入 `files/usr/libexec/maofan-stun`（即固件 `/usr/libexec/maofan-stun`），用于 RFC 5780 STUN NAT 探测。
+- **配置与使用**：
+  - 依赖 `ucode`、`ucode-mod-fs`、`ucode-mod-ubus`、`ucode-mod-uci`、`rpcd` 与 `luci-base`，本项目已具备；`nlbwmon` / `luci-app-nlbwmon` 可选但已默认包含。
+  - 刷机后在 LuCI **系统 -> 系统 -> 语言和界面（Language and Style）** 选择 **MaoFan**，或执行以下命令后刷新页面：
+    ```sh
+    uci set luci.themes.Maofan='/luci-static/maofan'
+    uci set luci.main.mediaurlbase='/luci-static/maofan'
+    uci commit luci
+    ```
+
+#### 4. Netify Agent v5（`shell/netify.sh`）
 
 - **官方安装文档**：https://www.netify.ai/documentation/agent/v5/install/agent/openwrt
 - **官方软件源**：https://download.netify.ai/5/openwrt/25.12/x86/ （包架构 `x86_64`；ImmortalWrt 25.12 官方源仅提供旧版 `netifyd` 4.x，不包含 5.x 核心及插件体系）
@@ -308,7 +325,7 @@
 
 ### 二、跟踪上游最新二进制重打包的模块
 
-#### 4. Cloudflared（`shell/cloudflared.sh`）
+#### 5. Cloudflared（`shell/cloudflared.sh`）
 
 - **上游仓库**：https://github.com/cloudflare/cloudflared （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-cloudflared`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -318,7 +335,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `cloudflared` APK 骨架（保留 `init.d` 服务、默认配置与安装脚本），替换为 GitHub Releases 最新 `cloudflared-linux-amd64` 静态二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `cloudflared-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务 -> Cloudflare Tunnel**（或 `/etc/config/cloudflared`、`/etc/cloudflared/config.yml`）中配置 Tunnel Token 或本地 Ingress 规则并启用服务。
 
-#### 5. DDNS-GO（`shell/ddns-go.sh`）
+#### 6. DDNS-GO（`shell/ddns-go.sh`）
 
 - **上游仓库**：https://github.com/jeessy2/ddns-go （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-ddns-go`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -328,7 +345,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `ddns-go` APK 骨架，替换为 GitHub Releases 最新 `linux_x86_64` 二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `ddns-go-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务** 中启用 DDNS-GO（UCI 配置位于 `/etc/config/ddns-go`，默认以 `ddns-go` 用户读取 `/etc/ddns-go/config.yaml` 并监听 `[::]:9876`）；启用后在浏览器访问 `http://路由IP:9876` 配置 DNS 服务商与域名同步规则。
 
-#### 6. Tailscale（`shell/tailscale.sh`）
+#### 7. Tailscale（`shell/tailscale.sh`）
 
 - **上游来源**：https://pkgs.tailscale.com/stable/ （纯静态 `tailscale_<ver>_amd64.tgz`，配合 ImmortalWrt 25.12 官方 `tailscale` APK 骨架与 `luci-app-tailscale-community`）
 - **构建配置**（`x86-64/build.sh`，默认启用，不需要在 `shell/apk-custom-packages.sh` 中重复添加）：

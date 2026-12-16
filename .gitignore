@@ -23,6 +23,7 @@
 /files/etc/uci-defaults/98-netify-feed.sh
 /files/etc/openclash/
 /files/usr/bin/mihomo
+/files/usr/libexec/maofan-stun
 
 # 签名私钥与环境变量
 /keys/

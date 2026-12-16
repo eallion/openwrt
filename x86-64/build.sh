@@ -82,8 +82,8 @@ PACKAGES="$PACKAGES luci-app-uhttpd luci-i18n-uhttpd-zh-cn"
 PACKAGES="$PACKAGES luci-app-vlmcsd luci-i18n-vlmcsd-zh-cn"
 PACKAGES="$PACKAGES luci-app-wol luci-i18n-wol-zh-cn"
 
-# OpenSSH Server：替代 dropbear，原生支持 ecdsa-sha2-nistp384/521 密钥登录
-PACKAGES="$PACKAGES openssh-server openssh-sftp-server openssh-client openssh-sftp-client"
+# OpenSSH SFTP Server：配合 dropbear 提供 /usr/libexec/sftp-server（SFTP 子系统）
+PACKAGES="$PACKAGES openssh-sftp-server"
 # Git
 PACKAGES="$PACKAGES git git-http"
 # TCP BBR
@@ -119,6 +119,13 @@ fi
 if echo "$PACKAGES" | grep -q "luci-theme-carbon"; then
     if [ -f shell/carbon.sh ]; then
         bash shell/carbon.sh || exit 1
+    fi
+fi
+
+# MaoFan 主题模块
+if echo "$PACKAGES" | grep -q "luci-theme-maofan"; then
+    if [ -f shell/maofan.sh ]; then
+        bash shell/maofan.sh || exit 1
     fi
 fi
 
@@ -169,9 +176,7 @@ fi
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building image with the following packages:"
 echo "$PACKAGES"
 
-# dropbear 与 openssh-server 默认都监听 22 端口，这里禁用 dropbear 服务，
-# 但保留 dropbear 包（继续提供 ssh/scp/dbclient 客户端）。
-if ! make image PROFILE="generic" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE=$PROFILE DISABLED_SERVICES="dropbear"; then
+if ! make image PROFILE="generic" PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/files" ROOTFS_PARTSIZE=$PROFILE; then
     gha_error "x86-64/build.sh" "ImageBuilder 构建镜像失败" "make image 返回非零状态，请查看上方软件包依赖、软件源连通性或磁盘空间日志"
     echo "$(date '+%Y-%m-%d %H:%M:%S') - Error: Build failed!"
     exit 1
