@@ -199,7 +199,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.TOKEN_FOR_OPENWRT }}
 
       - name: Send mail
-        uses: dawidd6/action-send-mail@v16
+        uses: dawidd6/action-send-mail@v24
         if: steps.tag.outputs.status == 'success' && !cancelled()
         with:
           server_address: mail.smtp2go.com
