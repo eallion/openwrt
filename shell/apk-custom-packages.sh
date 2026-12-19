@@ -75,6 +75,9 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES maofan-data luci-app-maofan luci-theme-maofan"
 # Netify Agent v5 (DPI 深度包检测、本地日志与 Socket 流输出，自动注入官方 v5 源及验签公钥)
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netify-sink-socket"
 
+# AppFlow 每应用流量统计 by VolanticSystems（依赖 Netify v5；中文语言包发布后由构建脚本自动追加）
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-appflow luci-app-appflow-icons ucode-mod-socket"
+
 # FRP
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-frpc-zh-cn"
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-frps-zh-cn"

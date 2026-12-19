@@ -135,6 +135,21 @@ if echo "$PACKAGES" | grep -q "netify"; then
     fi
 fi
 
+# AppFlow 模块
+if echo "$PACKAGES" | grep -q "luci-app-appflow"; then
+    if [ -f shell/appflow.sh ]; then
+        bash shell/appflow.sh || exit 1
+    fi
+    if ls /home/build/immortalwrt/packages/luci-i18n-appflow-zh-cn-*.apk >/dev/null 2>&1; then
+        if ! echo "$PACKAGES" | grep -qw "luci-i18n-appflow-zh-cn"; then
+            PACKAGES="$PACKAGES luci-i18n-appflow-zh-cn"
+            echo "已检测到 AppFlow 中文语言包，已追加: luci-i18n-appflow-zh-cn"
+        fi
+    else
+        echo "未检测到 AppFlow 中文语言包，跳过 luci-i18n-appflow-zh-cn"
+    fi
+fi
+
 # Cloudflared 模块
 if echo "$PACKAGES" | grep -q "cloudflared"; then
     if [ -f shell/cloudflared.sh ]; then

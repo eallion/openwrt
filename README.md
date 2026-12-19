@@ -47,6 +47,7 @@
 | [shell/carbon.sh](shell/carbon.sh) | Carbon 主题 APK 与公钥独立模块安装脚本 |
 | [shell/maofan.sh](shell/maofan.sh) | MaoFan 主题套件 APK、验签公钥与 STUN 二进制独立模块安装脚本 |
 | [shell/netify.sh](shell/netify.sh) | Netify Agent v5 套件、验签公钥及首启检查脚本注入模块 |
+| [shell/appflow.sh](shell/appflow.sh) | AppFlow 每应用流量统计 APK（含图标包与可选中文语言包）独立模块安装脚本 |
 | [shell/cloudflared.sh](shell/cloudflared.sh) | Cloudflared 最新版静态二进制重打包独立模块 |
 | [shell/ddns-go.sh](shell/ddns-go.sh) | DDNS-GO 最新版静态二进制重打包独立模块 |
 | [shell/tailscale.sh](shell/tailscale.sh) | Tailscale 最新版静态二进制重打包独立模块（替代 feed 旧版） |
@@ -120,6 +121,7 @@
 | Carbon 主题 | [shell/carbon.sh](shell/carbon.sh) | 官方源未收录 | `luci-theme-carbon` | 注释 |
 | MaoFan 主题 | [shell/maofan.sh](shell/maofan.sh) | 官方源未收录（第三方签名 APK） | `luci-theme-maofan` | 启用 |
 | Netify Agent v5 | [shell/netify.sh](shell/netify.sh) | 官方源仅含旧版 4.x | `netify` | 启用 |
+| AppFlow | [shell/appflow.sh](shell/appflow.sh) | 官方源未收录（GitHub Release APK） | `luci-app-appflow` | 启用 |
 | Cloudflared | [shell/cloudflared.sh](shell/cloudflared.sh) | 官方骨架 + 上游最新二进制重打包 | `cloudflared` | 注释 |
 | DDNS-GO | [shell/ddns-go.sh](shell/ddns-go.sh) | 官方骨架 + 上游最新二进制重打包 | `ddns-go` | 注释 |
 | Tailscale | [shell/tailscale.sh](shell/tailscale.sh) | 官方骨架 + 上游最新静态二进制重打包 | `tailscale` | 启用（内置） |
@@ -321,11 +323,27 @@
      ```
      刷机后如需在线增装或升级其它 Netify 5 插件，直接执行 `apk update && apk add <插件包名>` 或 `apk upgrade` 即可。
 
+#### 5. AppFlow（`shell/appflow.sh`）
+
+- **上游仓库**：https://github.com/VolanticSystems/luci-app-appflow
+- **构建配置**（`shell/apk-custom-packages.sh`）：
+  ```bash
+  CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-appflow luci-app-appflow-icons ucode-mod-socket"
+  ```
+- **模块机制**：
+  - 从 GitHub Releases `latest` 解析并下载 `luci-app-appflow` 主程序与 `luci-app-appflow-icons` 图标包，通过 `apk adbdump` 校验包名并按 `<name>-<version>.apk` 规范注入 `/home/build/immortalwrt/packages/`；
+  - 自动探测可选中文语言包 `luci-i18n-appflow-zh-cn-*.apk`：上游尚未发布时只打印提示并跳过，不影响构建；后续 Release 包含该资产时会自动注入，并由 `x86-64/build.sh` 追加 `luci-i18n-appflow-zh-cn` 到 `PACKAGES`；
+  - 依赖包 `ucode-mod-socket` 由 `CUSTOM_PACKAGES` 随包安装；`netifyd` 与插件来自本项目的 Netify Agent v5 模块。
+- **配置与使用**：
+  - 依赖 `luci-base`、`netifyd`、`ucode-mod-fs`、`ucode-mod-socket`、`ucode-mod-ubus`、`ucode-mod-uci`、`ucode-mod-uloop`；
+  - 本项目使用 Netify v5 时默认未启用插件，需按上文 Netify Agent v5 章节启用 `proc-core` 与 `sink-socket`，并在 `/etc/netifyd/netify-proc-core.json` 中开启 `sinks.sink-socket.default.enable`；
+  - 刷机后在 LuCI 菜单 **AppFlow** 中查看实时应用与设备流量；`/etc/init.d/appflowd` 会随镜像构建自动启用。
+
 ---
 
 ### 二、跟踪上游最新二进制重打包的模块
 
-#### 5. Cloudflared（`shell/cloudflared.sh`）
+#### 6. Cloudflared（`shell/cloudflared.sh`）
 
 - **上游仓库**：https://github.com/cloudflare/cloudflared （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-cloudflared`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -335,7 +353,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `cloudflared` APK 骨架（保留 `init.d` 服务、默认配置与安装脚本），替换为 GitHub Releases 最新 `cloudflared-linux-amd64` 静态二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `cloudflared-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务 -> Cloudflare Tunnel**（或 `/etc/config/cloudflared`、`/etc/cloudflared/config.yml`）中配置 Tunnel Token 或本地 Ingress 规则并启用服务。
 
-#### 6. DDNS-GO（`shell/ddns-go.sh`）
+#### 7. DDNS-GO（`shell/ddns-go.sh`）
 
 - **上游仓库**：https://github.com/jeessy2/ddns-go （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-ddns-go`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -345,7 +363,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `ddns-go` APK 骨架，替换为 GitHub Releases 最新 `linux_x86_64` 二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `ddns-go-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务** 中启用 DDNS-GO（UCI 配置位于 `/etc/config/ddns-go`，默认以 `ddns-go` 用户读取 `/etc/ddns-go/config.yaml` 并监听 `[::]:9876`）；启用后在浏览器访问 `http://路由IP:9876` 配置 DNS 服务商与域名同步规则。
 
-#### 7. Tailscale（`shell/tailscale.sh`）
+#### 8. Tailscale（`shell/tailscale.sh`）
 
 - **上游来源**：https://pkgs.tailscale.com/stable/ （纯静态 `tailscale_<ver>_amd64.tgz`，配合 ImmortalWrt 25.12 官方 `tailscale` APK 骨架与 `luci-app-tailscale-community`）
 - **构建配置**（`x86-64/build.sh`，默认启用，不需要在 `shell/apk-custom-packages.sh` 中重复添加）：
