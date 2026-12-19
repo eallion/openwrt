@@ -8,9 +8,9 @@
 LOG="/srv/logs/dnsmasq/dnsmasq.log"
 DIR="/srv/logs/dnsmasq"
 
-KEEP_DAYS=30        # 最大保留天数（可修改）
+KEEP_DAYS=180       # 最大保留天数（可修改）
 MAX_SIZE_MB=1024    # 目录最大总容量，单位 MB，1024 即 1GB（可修改）
-ROTATE_SIZE_MB=100  # 单文件达到该大小（MB）触发轮转；设为 0 则每次执行非空即轮转
+ROTATE_SIZE_MB=50   # 单文件达到该大小（MB）触发轮转；设为 0 则每次执行非空即轮转
 
 [ -d "$DIR" ] || exit 0
 

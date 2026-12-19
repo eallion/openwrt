@@ -6,7 +6,7 @@
 
 DIR="/srv/logs/netify"
 
-KEEP_DAYS=30          # 最大保留天数（可修改）
+KEEP_DAYS=180         # 最大保留天数（可修改）
 MAX_SIZE_MB=1024      # 目录最大总容量，单位 MB，1024 即 1GB（可修改）
 OUT_SPLIT_MB=200      # 当天汇总文件达到该大小（MB）即切分压缩，避免单文件超 1GB（可修改）
 KEEP_RECENT_RAW=2     # 合并时保留最新的 N 个原始分片文件不动，避免触碰正在写入的句柄
