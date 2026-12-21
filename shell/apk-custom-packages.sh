@@ -64,7 +64,7 @@
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-zerotier-zh-cn"
 
 # EasyTier
-CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-tun easytier luci-app-easytier luci-i18n-easytier-zh-cn"
+# CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-tun easytier luci-app-easytier luci-i18n-easytier-zh-cn"
 
 # Carbon 极简毛玻璃主题 by mrjoechen
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-carbon"
