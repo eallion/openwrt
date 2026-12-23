@@ -78,6 +78,9 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netif
 # AppFlow 每应用流量统计 by VolanticSystems（依赖 Netify v5；中文语言包发布后由构建脚本自动追加）
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-appflow luci-app-appflow-icons ucode-mod-socket"
 
+# QoSmate 服务质量与按设备限速 by hudra0（自动注入签名 APK feed 及公钥）
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES qosmate luci-app-qosmate"
+
 # FRP
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-frpc-zh-cn"
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-frps-zh-cn"

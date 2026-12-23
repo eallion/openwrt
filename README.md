@@ -48,6 +48,7 @@
 | [shell/maofan.sh](shell/maofan.sh) | MaoFan 主题套件 APK、验签公钥与 STUN 二进制独立模块安装脚本 |
 | [shell/netify.sh](shell/netify.sh) | Netify Agent v5 套件、验签公钥及首启检查脚本注入模块 |
 | [shell/appflow.sh](shell/appflow.sh) | AppFlow 每应用流量统计 APK（含图标包与可选中文语言包）独立模块安装脚本 |
+| [shell/qosmate.sh](shell/qosmate.sh) | QoSmate 服务质量与按设备限速 APK（签名 feed）独立模块安装脚本 |
 | [shell/cloudflared.sh](shell/cloudflared.sh) | Cloudflared 最新版静态二进制重打包独立模块 |
 | [shell/ddns-go.sh](shell/ddns-go.sh) | DDNS-GO 最新版静态二进制重打包独立模块 |
 | [shell/tailscale.sh](shell/tailscale.sh) | Tailscale 最新版静态二进制重打包独立模块（替代 feed 旧版） |
@@ -122,6 +123,7 @@
 | MaoFan 主题 | [shell/maofan.sh](shell/maofan.sh) | 官方源未收录（第三方签名 APK） | `luci-theme-maofan` | 启用 |
 | Netify Agent v5 | [shell/netify.sh](shell/netify.sh) | 官方源仅含旧版 4.x | `netify` | 启用 |
 | AppFlow | [shell/appflow.sh](shell/appflow.sh) | 官方源未收录（GitHub Release APK） | `luci-app-appflow` | 启用 |
+| QoSmate | [shell/qosmate.sh](shell/qosmate.sh) | 官方源未收录（第三方签名 APK feed） | `qosmate` | 启用 |
 | Cloudflared | [shell/cloudflared.sh](shell/cloudflared.sh) | 官方骨架 + 上游最新二进制重打包 | `cloudflared` | 注释 |
 | DDNS-GO | [shell/ddns-go.sh](shell/ddns-go.sh) | 官方骨架 + 上游最新二进制重打包 | `ddns-go` | 注释 |
 | Tailscale | [shell/tailscale.sh](shell/tailscale.sh) | 官方骨架 + 上游最新静态二进制重打包 | `tailscale` | 启用（内置） |
@@ -339,11 +341,28 @@
   - 本项目使用 Netify v5 时默认未启用插件，需按上文 Netify Agent v5 章节启用 `proc-core` 与 `sink-socket`，并在 `/etc/netifyd/netify-proc-core.json` 中开启 `sinks.sink-socket.default.enable`；
   - 刷机后在 LuCI 菜单 **AppFlow** 中查看实时应用与设备流量；`/etc/init.d/appflowd` 会随镜像构建自动启用。
 
+#### 6. QoSmate（`shell/qosmate.sh`）
+
+- **上游仓库**：https://github.com/hudra0/qosmate
+- **官方签名 feed**：https://hudra0.github.io/qosmate/25.12/
+- **构建配置**（`shell/apk-custom-packages.sh`）：
+  ```bash
+  CUSTOM_PACKAGES="$CUSTOM_PACKAGES qosmate luci-app-qosmate"
+  ```
+- **模块机制**：
+  - 下载官方 feed 的签名索引 `25.12/packages.adb` 与验签公钥 `qosmate.pem`；
+  - 从签名索引解析 `qosmate`、`luci-app-qosmate` 的实际版本，下载对应 APK 并通过 `apk adbdump` 校验包名与版本后注入 `/home/build/immortalwrt/packages/`；
+  - 将 `qosmate.pem` 写入 `files/etc/apk/keys/qosmate.pem` 与构建期 `/home/build/immortalwrt/keys/qosmate.pem`。
+- **依赖与使用**：
+  - 依赖 `firewall4`、`kmod-sched`、`ip-full`、`kmod-veth`、`tc-full`、`kmod-netem`、`kmod-sched-ctinfo`、`kmod-ifb`、`kmod-sched-cake`、`kmod-sched-red`、`coreutils-sleep`、`luci-lib-jsonc`、`lua`、`jq`，由包依赖从 ImmortalWrt 官方源自动补齐；
+  - 默认安装后限速未开启，刷机后在 LuCI **Network -> QoSmate** 设置 WAN 接口、上下行速率并启动，或通过 UCI 配置后执行 `/etc/init.d/qosmate activate`；
+  - 不要同时启用 SQM、Qosify 等其他 QoS 方案，避免 `tc` 根队列互相覆盖。
+
 ---
 
 ### 二、跟踪上游最新二进制重打包的模块
 
-#### 6. Cloudflared（`shell/cloudflared.sh`）
+#### 7. Cloudflared（`shell/cloudflared.sh`）
 
 - **上游仓库**：https://github.com/cloudflare/cloudflared （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-cloudflared`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -353,7 +372,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `cloudflared` APK 骨架（保留 `init.d` 服务、默认配置与安装脚本），替换为 GitHub Releases 最新 `cloudflared-linux-amd64` 静态二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `cloudflared-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务 -> Cloudflare Tunnel**（或 `/etc/config/cloudflared`、`/etc/cloudflared/config.yml`）中配置 Tunnel Token 或本地 Ingress 规则并启用服务。
 
-#### 7. DDNS-GO（`shell/ddns-go.sh`）
+#### 8. DDNS-GO（`shell/ddns-go.sh`）
 
 - **上游仓库**：https://github.com/jeessy2/ddns-go （配合 ImmortalWrt 25.12 官方骨架与 `luci-app-ddns-go`）
 - **构建配置**（`shell/apk-custom-packages.sh`，默认注释）：
@@ -363,7 +382,7 @@
 - **模块机制**：从 ImmortalWrt 25.12 源提取官方 `ddns-go` APK 骨架，替换为 GitHub Releases 最新 `linux_x86_64` 二进制并校验 ELF 头后，使用 `apk mkpkg` 重打包为 `ddns-go-<upstream_ver>-r99.apk`。
 - **配置与使用**：在 LuCI **服务** 中启用 DDNS-GO（UCI 配置位于 `/etc/config/ddns-go`，默认以 `ddns-go` 用户读取 `/etc/ddns-go/config.yaml` 并监听 `[::]:9876`）；启用后在浏览器访问 `http://路由IP:9876` 配置 DNS 服务商与域名同步规则。
 
-#### 8. Tailscale（`shell/tailscale.sh`）
+#### 9. Tailscale（`shell/tailscale.sh`）
 
 - **上游来源**：https://pkgs.tailscale.com/stable/ （纯静态 `tailscale_<ver>_amd64.tgz`，配合 ImmortalWrt 25.12 官方 `tailscale` APK 骨架与 `luci-app-tailscale-community`）
 - **构建配置**（`x86-64/build.sh`，默认启用，不需要在 `shell/apk-custom-packages.sh` 中重复添加）：

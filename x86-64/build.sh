@@ -151,6 +151,13 @@ if echo "$PACKAGES" | grep -q "luci-app-appflow"; then
     fi
 fi
 
+# QoSmate 模块
+if echo "$PACKAGES" | grep -q "qosmate"; then
+    if [ -f shell/qosmate.sh ]; then
+        bash shell/qosmate.sh || exit 1
+    fi
+fi
+
 # Cloudflared 模块
 if echo "$PACKAGES" | grep -q "cloudflared"; then
     if [ -f shell/cloudflared.sh ]; then
