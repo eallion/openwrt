@@ -41,22 +41,36 @@ if [ -z "${CUSTOM_PACKAGES// }" ]; then
     echo "未选择任何第三方软件包"
 else
     mkdir -p /home/build/immortalwrt/extra-packages
+    THIRD_PARTY_CACHE_DIR="/home/build/immortalwrt/dl"
+    mkdir -p "$THIRD_PARTY_CACHE_DIR"
     if [ "$IS_2410" -eq 1 ]; then
         echo "正在同步 24.10 第三方 IPK 软件仓库..."
-        if ! git clone --depth=1 https://github.com/wukongdaily/store.git /tmp/store-repo; then
+        STORE_REPO_DIR="${THIRD_PARTY_CACHE_DIR}/store-repo"
+        if [ -d "${STORE_REPO_DIR}/.git" ]; then
+            if ! git -C "$STORE_REPO_DIR" fetch --depth=1 origin || ! git -C "$STORE_REPO_DIR" checkout -f FETCH_HEAD; then
+                gha_error "x86-64/build.sh" "第三方 IPK 仓库更新失败" "无法更新缓存的 https://github.com/wukongdaily/store.git，请检查 GitHub 连通性"
+                exit 1
+            fi
+        elif ! git clone --depth=1 https://github.com/wukongdaily/store.git "$STORE_REPO_DIR"; then
             gha_error "x86-64/build.sh" "第三方 IPK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/store.git，请检查 GitHub 连通性"
             exit 1
         fi
-        cp -r /tmp/store-repo/run/x86/* /home/build/immortalwrt/extra-packages/
+        cp -r "${STORE_REPO_DIR}/run/x86/"* /home/build/immortalwrt/extra-packages/
         echo "文件已拷贝至 extra-packages，开始解压整理 IPK..."
         sh shell/prepare-packages.sh || { gha_error "x86-64/build.sh" "IPK 整理失败" "shell/prepare-packages.sh 执行失败"; exit 1; }
     else
         echo "正在同步 25.12 第三方 APK 软件仓库..."
-        if ! git clone --depth=1 https://github.com/wukongdaily/apk.git /tmp/store-apk-repo; then
+        STORE_APK_REPO_DIR="${THIRD_PARTY_CACHE_DIR}/store-apk-repo"
+        if [ -d "${STORE_APK_REPO_DIR}/.git" ]; then
+            if ! git -C "$STORE_APK_REPO_DIR" fetch --depth=1 origin || ! git -C "$STORE_APK_REPO_DIR" checkout -f FETCH_HEAD; then
+                gha_error "x86-64/build.sh" "第三方 APK 仓库更新失败" "无法更新缓存的 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
+                exit 1
+            fi
+        elif ! git clone --depth=1 https://github.com/wukongdaily/apk.git "$STORE_APK_REPO_DIR"; then
             gha_error "x86-64/build.sh" "第三方 APK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
             exit 1
         fi
-        cp -r /tmp/store-apk-repo/run/x86/* /home/build/immortalwrt/extra-packages/
+        cp -r "${STORE_APK_REPO_DIR}/run/x86/"* /home/build/immortalwrt/extra-packages/
         echo "文件已拷贝至 extra-packages，开始解压整理 APK..."
         sh shell/apk-prepare-packages.sh || { gha_error "x86-64/build.sh" "APK 整理失败" "shell/apk-prepare-packages.sh 执行失败"; exit 1; }
     fi

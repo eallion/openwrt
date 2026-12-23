@@ -35,18 +35,29 @@ on:
         required: false
         default: '123456'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Set executable permissions
-        run: |
-          chmod +x ${{ github.workspace }}/x86-64/build.sh
-          chmod +x ${{ github.workspace }}/shell/*.sh 2>/dev/null || true
+      - name: Prepare cache directories
+        run: mkdir -p dl
+
+      - name: Cache ImageBuilder downloads and third-party repos
+        uses: actions/cache@v6
+        with:
+          path: dl
+          key: ${{ runner.os }}-immortalwrt-dl-${{ hashFiles('x86-64/immortalwrt.config', 'x86-64/build.sh', 'shell/*.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-immortalwrt-dl-
 
       - name: Set default values if inputs are not provided
         env:
@@ -97,6 +108,7 @@ jobs:
             docker run --rm -i \
               --user root \
               -v "${{ github.workspace }}/bin:/home/build/immortalwrt/bin" \
+              -v "${{ github.workspace }}/dl:/home/build/immortalwrt/dl" \
               -v "${{ github.workspace }}/files:/home/build/immortalwrt/files" \
               -v "${{ github.workspace }}/x86-64/immortalwrt.config:/home/build/immortalwrt/.config" \
               -v "${{ github.workspace }}/shell:/home/build/immortalwrt/shell" \
