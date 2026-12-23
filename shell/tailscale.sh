@@ -4,13 +4,14 @@
 # 功能：
 # 1. 从当前 ImmortalWrt 25.12 源提取官方 tailscale-*.apk 作为系统骨架
 #    (保留官方 init.d 服务、默认 config、conffiles、/lib/upgrade/keep.d/tailscale
-#    与元数据)，同时下载配套的 luci-app-tailscale-community 及
-#    luci-i18n-tailscale-community-zh-cn APK
-# 2. 获取 pkgs.tailscale.com 官方 stable 通道最新的
+#    与元数据)
+# 2. 从 Tokisaki-Galaxy/luci-app-tailscale-community 最新 Releases 获取
+#    luci-app-tailscale-community 与 luci-i18n-tailscale-community-zh-cn APK
+# 3. 获取 pkgs.tailscale.com 官方 stable 通道最新的
 #    tailscale_<ver>_amd64.tgz (纯静态 tailscale / tailscaled 二进制)，
 #    替换骨架内 /usr/sbin/tailscaled 与 /usr/sbin/tailscale，并使用 apk mkpkg
 #    重打包为 tailscale-<upstream_ver>-r99.apk 注入 /home/build/immortalwrt/packages/
-# 3. 仅当本地签名私钥存在时更新 /home/build/immortalwrt/packages/packages.adb 索引
+# 4. 仅当本地签名私钥存在时更新 /home/build/immortalwrt/packages/packages.adb 索引
 #
 # 说明：ImmortalWrt 官方包在编译时开启 ts_include_cli，把 tailscale 做成指向
 #       tailscaled 的符号链接以节省空间；而上游静态包是 tailscale / tailscaled
@@ -29,7 +30,6 @@ echo "=== 正在执行 Tailscale 模块准备工作 (25.12 APK) ==="
 PKG_DIR="/home/build/immortalwrt/packages"
 TMP_DIR="/tmp/tailscale-build"
 DEFAULT_PKG_FEED="https://downloads.immortalwrt.org/releases/25.12.2/packages/x86_64/packages"
-DEFAULT_LUCI_FEED="https://downloads.immortalwrt.org/releases/25.12.2/packages/x86_64/luci"
 TAILSCALE_STABLE_URL="https://pkgs.tailscale.com/stable/"
 
 locate_apk_bin "$SELF_FILE"
@@ -38,15 +38,12 @@ mkdir -p "$PKG_DIR"
 rm -rf "$TMP_DIR"
 mkdir -p "${TMP_DIR}/extract" "${TMP_DIR}/bin-unpack" "${TMP_DIR}/scripts"
 
-# 1. 解析当前 ImageBuilder 配置的 packages 与 luci 软件源地址（带官方 25.12.2 回退）
+# 1. 解析当前 ImageBuilder 配置的 packages 软件源地址（带官方 25.12.2 回退）
 PKG_FEED_URL=""
-LUCI_FEED_URL=""
 if [ -f /home/build/immortalwrt/repositories ]; then
-    PKG_FEED_URL=$(grep -v '^[[:space:]]*#' /home/build/immortalwrt/repositories | grep -oE 'https?://[^[:space:]]+/packages/packages\.adb' | head -n1 | sed 's|/packages\.adb$||' || true)
-    LUCI_FEED_URL=$(grep -v '^[[:space:]]*#' /home/build/immortalwrt/repositories | grep -oE 'https?://[^[:space:]]+/luci/packages\.adb' | head -n1 | sed 's|/packages\.adb$||' || true)
+    PKG_FEED_URL=$(grep -v '^[[:space:]]*#' /home/build/immortalwrt/repositories | grep -oE 'https?://[^[:space:]]+/packages/packages\.adb' | grep -v '/targets/' | head -n1 | sed 's|/packages\.adb$||' || true)
 fi
 [ -n "$PKG_FEED_URL" ] || PKG_FEED_URL="$DEFAULT_PKG_FEED"
-[ -n "$LUCI_FEED_URL" ] || LUCI_FEED_URL="$DEFAULT_LUCI_FEED"
 
 TAILSCALE_SKEL_NAME=""
 if fetch_immortalwrt_pkg_filename "$PKG_FEED_URL" 'tailscale-[0-9][^"]*\.apk'; then
@@ -62,26 +59,34 @@ if [ -z "$TAILSCALE_SKEL_NAME" ]; then
     exit 1
 fi
 
-LUCI_APP_NAME=""
-LUCI_I18N_NAME=""
-fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-app-tailscale-community-[0-9][^"]*\.apk' && LUCI_APP_NAME="$IMMORTALWRT_PKG_NAME" || true
-if [ -n "$LUCI_APP_NAME" ]; then
-    fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-i18n-tailscale-community-zh-cn-[0-9][^"]*\.apk' && LUCI_I18N_NAME="$IMMORTALWRT_PKG_NAME" || true
+# 2. 获取上游 Tokisaki-Galaxy/luci-app-tailscale-community 最新 Releases
+#    的 LuCI 应用与简体中文语言包 APK（不依赖 ImmortalWrt 官方 feed 中
+#    可能滞后的 LuCI 包版本）
+LUCI_APP_REPO="Tokisaki-Galaxy/luci-app-tailscale-community"
+if ! resolve_github_latest_release "$LUCI_APP_REPO" "$SELF_FILE" "Tailscale LuCI"; then
+    gha_error "$SELF_FILE" "Tailscale LuCI Release 解析失败" "${LAST_HTTP_REASON:-无法解析 ${LUCI_APP_REPO} 最新版本}"
+    exit 1
 fi
-
-if { [ -z "$LUCI_APP_NAME" ] || [ -z "$LUCI_I18N_NAME" ]; } && [ "$LUCI_FEED_URL" != "$DEFAULT_LUCI_FEED" ]; then
-    gha_warn "$SELF_FILE" "Tailscale LuCI 镜像源回退" "从 ${LUCI_FEED_URL} 获取 LuCI 包名失败（${LAST_HTTP_REASON}），已回退官方源 ${DEFAULT_LUCI_FEED}"
-    LUCI_FEED_URL="$DEFAULT_LUCI_FEED"
-    fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-app-tailscale-community-[0-9][^"]*\.apk' && LUCI_APP_NAME="$IMMORTALWRT_PKG_NAME" || true
-    fetch_immortalwrt_pkg_filename "$LUCI_FEED_URL" 'luci-i18n-tailscale-community-zh-cn-[0-9][^"]*\.apk' && LUCI_I18N_NAME="$IMMORTALWRT_PKG_NAME" || true
-fi
-
-if [ -z "$LUCI_APP_NAME" ] || [ -z "$LUCI_I18N_NAME" ]; then
-    gha_error "$SELF_FILE" "Tailscale LuCI 包检索失败" "${LAST_HTTP_REASON:-无法从 ${LUCI_FEED_URL} 检索 luci-app-tailscale-community 或中文语言包}"
+if [ -z "$GITHUB_LATEST_TAG" ]; then
+    gha_error "$SELF_FILE" "Tailscale LuCI Release 版本解析失败" "无法从 ${LUCI_APP_REPO} 解析最新 Release tag"
     exit 1
 fi
 
-# 2. 解析 pkgs.tailscale.com stable 通道最新版本号
+find_asset_url() {
+    local pattern="$1"
+    if [ -n "$GITHUB_ASSETS_URLS" ]; then
+        printf '%s\n' "$GITHUB_ASSETS_URLS" | grep -E "$pattern" | head -n1 || true
+    fi
+}
+
+LUCI_APP_URL=$(find_asset_url '/luci-app-tailscale-community-[0-9][^/]*\.apk$')
+LUCI_I18N_URL=$(find_asset_url '/luci-i18n-tailscale-community-zh-cn-[0-9][^/]*\.apk$')
+if [ -z "$LUCI_APP_URL" ] || [ -z "$LUCI_I18N_URL" ]; then
+    gha_error "$SELF_FILE" "Tailscale LuCI 下载地址解析失败" "未在 ${LUCI_APP_REPO} (${GITHUB_LATEST_TAG}) 找到 luci-app-tailscale-community 或中文语言包 APK"
+    exit 1
+fi
+
+# 3. 解析 pkgs.tailscale.com stable 通道最新版本号
 #    上游静态包只在 pkgs.tailscale.com 发布，GitHub Releases 中只有源码，
 #    因此这里直接解析 stable 目录而不是走 GitHub API。
 INDEX_FILE="${TMP_DIR}/stable-index.html"
@@ -101,8 +106,8 @@ fi
 APK_VER="${UPSTREAM_VER}-r99"
 TAR_URL="${TAILSCALE_STABLE_URL}tailscale_${UPSTREAM_VER}_amd64.tgz"
 SKELETON_APK="${TMP_DIR}/${TAILSCALE_SKEL_NAME}"
-LUCI_APP_APK="${TMP_DIR}/${LUCI_APP_NAME}"
-LUCI_I18N_APK="${TMP_DIR}/${LUCI_I18N_NAME}"
+LUCI_APP_APK="${TMP_DIR}/$(basename "$LUCI_APP_URL")"
+LUCI_I18N_APK="${TMP_DIR}/$(basename "$LUCI_I18N_URL")"
 TAR_FILE="${TMP_DIR}/tailscale.tar.gz"
 OUT_APK="${TMP_DIR}/tailscale-${APK_VER}.apk"
 
@@ -112,14 +117,14 @@ if ! http_fetch_to_file "${PKG_FEED_URL}/${TAILSCALE_SKEL_NAME}" "$SKELETON_APK"
     exit 1
 fi
 
-echo "正在下载 LuCI 与中文语言包 APK:"
-echo "  ${LUCI_FEED_URL}/${LUCI_APP_NAME}"
-echo "  ${LUCI_FEED_URL}/${LUCI_I18N_NAME}"
-if ! http_fetch_to_file "${LUCI_FEED_URL}/${LUCI_APP_NAME}" "$LUCI_APP_APK"; then
+echo "正在下载 Tailscale LuCI 应用与中文语言包 APK (${GITHUB_LATEST_TAG}):"
+echo "  ${LUCI_APP_URL}"
+echo "  ${LUCI_I18N_URL}"
+if ! http_fetch_to_file "$LUCI_APP_URL" "$LUCI_APP_APK"; then
     gha_error "$SELF_FILE" "Tailscale LuCI 包下载失败" "$LAST_HTTP_REASON"
     exit 1
 fi
-if ! http_fetch_to_file "${LUCI_FEED_URL}/${LUCI_I18N_NAME}" "$LUCI_I18N_APK"; then
+if ! http_fetch_to_file "$LUCI_I18N_URL" "$LUCI_I18N_APK"; then
     gha_error "$SELF_FILE" "Tailscale 中文包下载失败" "$LAST_HTTP_REASON"
     exit 1
 fi
@@ -146,7 +151,7 @@ for bin in "$NEW_DAEMON" "$NEW_CLI"; do
     fi
 done
 
-# 3. 提取官方 APK 骨架并替换二进制，按 OpenWrt 25.12 package-pack.mk 规范重打包
+# 4. 提取官方 APK 骨架并替换二进制，按 OpenWrt 25.12 package-pack.mk 规范重打包
 echo "正在解包骨架并将 Tailscale 核心升级为 ${APK_VER}..."
 # 只取官方骨架中的 init/config/conffiles，二进制稍后整体替换；镜像源签名证书
 # 不一定安装在宿主机默认 keys 目录，这里放宽签名校验避免构建被镜像差异阻断。
@@ -235,9 +240,31 @@ if [ ! -s "$OUT_APK" ] || [ ! -s "$LUCI_APP_APK" ] || [ ! -s "$LUCI_I18N_APK" ];
     exit 1
 fi
 
+# 校验 LuCI APK 并规范重命名后注入 packages 目录，避免版本名与包内元数据不一致
+copy_canonical_apk() {
+    local pkg_name="$1"
+    local apk_file="$2"
+    local canonical_name
+    canonical_name=$(get_canonical_apk_name "$APK_BIN" "$apk_file")
+    if [ -z "$canonical_name" ]; then
+        gha_error "$SELF_FILE" "Tailscale LuCI APK 元数据解析失败" "无法从 $(basename "$apk_file") 读取包名或版本号"
+        exit 1
+    fi
+    case "$canonical_name" in
+        "${pkg_name}-"[0-9]*.apk) ;;
+        *)
+            gha_error "$SELF_FILE" "Tailscale LuCI APK 包名不匹配" "期望 ${pkg_name}，实际为 ${canonical_name}"
+            exit 1
+            ;;
+    esac
+    cp -v "$apk_file" "${PKG_DIR}/${canonical_name}"
+}
+
 # 清理旧版本同名包并复制到 packages 目录（不要误删 luci-* 包）
 rm -f "${PKG_DIR}"/tailscale-[0-9]*.apk "${PKG_DIR}"/luci-app-tailscale-community-*.apk "${PKG_DIR}"/luci-i18n-tailscale-community-zh-cn-*.apk
-cp -v "$OUT_APK" "$LUCI_APP_APK" "$LUCI_I18N_APK" "$PKG_DIR/"
+cp -v "$OUT_APK" "$PKG_DIR/"
+copy_canonical_apk "luci-app-tailscale-community" "$LUCI_APP_APK"
+copy_canonical_apk "luci-i18n-tailscale-community-zh-cn" "$LUCI_I18N_APK"
 rm -rf "$TMP_DIR"
 
 update_local_pkg_index "$APK_BIN" "$PKG_DIR"

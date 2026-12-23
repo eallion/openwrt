@@ -384,13 +384,15 @@
 
 #### 9. Tailscale（`shell/tailscale.sh`）
 
-- **上游来源**：https://pkgs.tailscale.com/stable/ （纯静态 `tailscale_<ver>_amd64.tgz`，配合 ImmortalWrt 25.12 官方 `tailscale` APK 骨架与 `luci-app-tailscale-community`）
+- **上游来源**：https://pkgs.tailscale.com/stable/ （纯静态 `tailscale_<ver>_amd64.tgz`），配套 ImmortalWrt 25.12 官方 `tailscale` APK 骨架与 https://github.com/Tokisaki-Galaxy/luci-app-tailscale-community 最新 Releases 的 LuCI 应用及中文语言包
 - **构建配置**（`x86-64/build.sh`，默认启用，不需要在 `shell/apk-custom-packages.sh` 中重复添加）：
   ```bash
   PACKAGES="$PACKAGES luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tailscale"
   ```
-- **模块机制**：从当前 ImmortalWrt 25.12 源提取官方 `tailscale` APK 骨架（保留 `init.d` 服务、`/etc/config/tailscale`、`/etc/tailscale/` conffiles、官方自带的 `/lib/upgrade/keep.d/tailscale` 与安装脚本），用 `pkgs.tailscale.com/stable` 最新静态包替换 `/usr/sbin/tailscaled` 与 `/usr/sbin/tailscale`；上游静态包的 `tailscaled` 不带 CLI，因此两个二进制都要安装。构建期 `strip` 后使用 `apk mkpkg` 重打包为 `tailscale-<upstream_ver>-r99.apk`。
-- **为什么不用 feed 自带版本**：ImmortalWrt 25.12.2 的 `tailscale` 为 `1.104.1-r1`，OpenWrt 25.12.2 为 `1.104.6-r1`，而该模块始终跟随上游 stable（如 `1.106.4`）。
+- **模块机制**：
+  - 从当前 ImmortalWrt 25.12 源提取官方 `tailscale` APK 骨架（保留 `init.d` 服务、`/etc/config/tailscale`、`/etc/tailscale/` conffiles、官方自带的 `/lib/upgrade/keep.d/tailscale` 与安装脚本），用 `pkgs.tailscale.com/stable` 最新静态包替换 `/usr/sbin/tailscaled` 与 `/usr/sbin/tailscale`；上游静态包的 `tailscaled` 不带 CLI，因此两个二进制都要安装。构建期 `strip` 后使用 `apk mkpkg` 重打包为 `tailscale-<upstream_ver>-r99.apk`；
+  - 从 `Tokisaki-Galaxy/luci-app-tailscale-community` 最新 Release 下载 `luci-app-tailscale-community` 与 `luci-i18n-tailscale-community-zh-cn` APK，通过 `apk adbdump` 校验包名后按 `<name>-<version>.apk` 规范注入本地包目录。
+- **为什么不用 feed 自带版本**：ImmortalWrt 25.12.2 的 `tailscale` 为 `1.104.1-r1`，OpenWrt 25.12.2 为 `1.104.6-r1`，而该模块始终跟随上游 stable（如 `1.106.6`）；LuCI 应用与中文语言包同样固定跟随上游 `luci-app-tailscale-community` 最新 Release。
 - **配置与使用**：在 LuCI **服务 -> Tailscale**（或 `/etc/config/tailscale`）中登录并启用；建议把 Hostname 固定为 `immortalwrt`。
 - **刷机保留**：官方 `tailscale` 包自带 `/lib/upgrade/keep.d/tailscale`（内容为 `/etc/tailscale/`），重打包时会原样保留，仓库不再额外维护同名 keep.d 文件；保留配置刷机即可让节点身份与 prefs（含 `--hostname`）不丢失，不要执行 `sysupgrade -n`。
 - **体积说明**：上游静态二进制未裁剪，安装后约 76MB；模块会在构建期用 `strip -s` 压到约 54MB（生成的 `.apk` 约 20MB）。若宿主机无 `strip` 会自动回退为原始二进制。

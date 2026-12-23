@@ -35,7 +35,7 @@ mkdir -p "${TMP_DIR}/extract" "${TMP_DIR}/bin-unpack" "${TMP_DIR}/scripts"
 PKG_FEED_URL=""
 LUCI_FEED_URL=""
 if [ -f /home/build/immortalwrt/repositories ]; then
-    PKG_FEED_URL=$(grep -v '^[[:space:]]*#' /home/build/immortalwrt/repositories | grep -oE 'https?://[^[:space:]]+/packages/packages\.adb' | head -n1 | sed 's|/packages\.adb$||' || true)
+    PKG_FEED_URL=$(grep -v '^[[:space:]]*#' /home/build/immortalwrt/repositories | grep -oE 'https?://[^[:space:]]+/packages/packages\.adb' | grep -v '/targets/' | head -n1 | sed 's|/packages\.adb$||' || true)
     LUCI_FEED_URL=$(grep -v '^[[:space:]]*#' /home/build/immortalwrt/repositories | grep -oE 'https?://[^[:space:]]+/luci/packages\.adb' | head -n1 | sed 's|/packages\.adb$||' || true)
 fi
 [ -n "$PKG_FEED_URL" ] || PKG_FEED_URL="$DEFAULT_PKG_FEED"
