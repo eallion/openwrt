@@ -172,6 +172,7 @@ jobs:
           files: |
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz.sha256
+          token: ${{ github.token }}
 
       - name: Send mail
         uses: dawidd6/action-send-mail@v24
