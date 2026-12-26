@@ -185,7 +185,7 @@ jobs:
           password: ${{secrets.MAIL_PASSWORD}}
           subject: ImmortalWrt Build Successful
           to: ${{secrets.MAIL_TO}}
-          from: 'ImmortalWrt Build <${{secrets.MAIL_USERNAME}}>'
+          from: 'ImmortalWrt Build <${{secrets.MAIL_FROM}}>'
           html_body: file://email_body.md
           ignore_cert: true
           convert_markdown: true
