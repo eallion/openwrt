@@ -273,6 +273,64 @@ print(f'{name}-{version}.apk')
 "
 }
 
+fetch_github_content_file() {
+    local repo="$1"
+    local ref="$2"
+    local path="$3"
+    local dest="$4"
+    local api_url="https://api.github.com/repos/${repo}/contents/${path}?ref=${ref}"
+    local tmp
+    tmp=$(mktemp)
+    if ! http_fetch_to_file "$api_url" "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    if ! python3 - "$tmp" "$dest" <<'PY'
+import base64
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+if data.get("encoding") != "base64" or not data.get("content"):
+    raise SystemExit(1)
+with open(sys.argv[2], "wb") as out:
+    out.write(base64.b64decode(data["content"]))
+PY
+    then
+        LAST_HTTP_REASON="GitHub Contents API 返回内容无法解码 (${api_url})"
+        rm -f "$tmp" "$dest"
+        return 1
+    fi
+    rm -f "$tmp"
+    return 0
+}
+
+build_luci_i18n_apk() {
+    local apk_bin="$1"
+    local output_apk="$2"
+    local pkg_name="$3"
+    local pkg_ver="$4"
+    local domain="$5"
+    local po_file="$6"
+    local depends_pkg="$7"
+    local license="$8"
+    local helper_script="$9"
+    local stage_dir="${10}"
+
+    mkdir -p "${stage_dir}/usr/lib/lua/luci/i18n"
+    python3 "$helper_script" "$po_file" "${stage_dir}/usr/lib/lua/luci/i18n/${domain}.zh-cn.lmo"
+    "$apk_bin" mkpkg \
+        --info "name:${pkg_name}" \
+        --info "version:${pkg_ver}" \
+        --info "description:Chinese (Simplified) translations for ${depends_pkg}" \
+        --info "arch:noarch" \
+        --info "license:${license}" \
+        --info "depends:${depends_pkg}" \
+        --files "$stage_dir" \
+        --output "$output_apk"
+}
+
 update_local_pkg_index() {
     local apk_bin="$1"
     local pkg_dir="$2"

@@ -132,7 +132,6 @@
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-nextdns-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-nfs-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-nft-qos-zh-cn"
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-nlbwmon-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-nut-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-ocserv-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-oled-zh-cn"
@@ -210,7 +209,7 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netif
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-appflow luci-app-appflow-icons ucode-mod-socket"
 
 # QoSmate 服务质量与按设备限速 by hudra0（自动注入签名 APK feed 及公钥）
-CUSTOM_PACKAGES="$CUSTOM_PACKAGES qosmate luci-app-qosmate"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES qosmate luci-app-qosmate luci-i18n-qosmate-zh-cn"
 
 # DDNS-GO (保持注释，启用后将自动调用 shell/ddns-go.sh 重打包并安装上游最新版 .apk)
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES ca-bundle ddns-go luci-app-ddns-go luci-i18n-ddns-go-zh-cn"

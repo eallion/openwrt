@@ -80,7 +80,7 @@
 固件内置的软件包由两部分合并而成：
 
 1. **官方软件源内置包（[x86-64/build.sh](x86-64/build.sh)）**
-   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`nlbwmon`、`luci-app-nlbwmon`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
+   默认包含：`bind-dig`、`curl`、`irqbalance`、`luci-app-autoreboot`、`luci-app-homeproxy`、`luci-app-netdata`、`luci-app-uhttpd`、`luci-app-vlmcsd`、`luci-app-wol` 及中文语言包、`openssh-sftp-server`、`git`、`git-http`、`kmod-tcp-bbr`、`luci-i18n-firewall-zh-cn`、`luci-i18n-package-manager-zh-cn`、`fdisk`、`cfdisk`、`script-utils`。如需增删官方仓库插件，直接修改 `x86-64/build.sh` 中的 `PACKAGES` 变量。
 2. **第三方软件源与按需模块（[shell/apk-custom-packages.sh](shell/apk-custom-packages.sh)）**
    - 当 `CUSTOM_PACKAGES` 非空时，`x86-64/build.sh` 会自动拉取 `https://github.com/wukongdaily/apk.git` 并运行 `shell/apk-prepare-packages.sh` 解压其中第三方 `.run`/`.apk` 包供安装。
    - 若启用 `luci-app-ssr-plus`，`x86-64/build.sh` 会自动下载 `mihomo` 内核至 `files/usr/bin/mihomo`。
@@ -155,7 +155,7 @@
   - 从 GitHub Releases `latest` 下载 `luci-theme-carbon` APK（规范重命名后注入构建目录）与验签公钥 `carbon-apk.pem`（写入 `files/etc/apk/keys/carbon-apk.pem`）。
 - **配置与使用**：
   - 刷机后在 LuCI **系统 -> 系统 -> 语言和界面（Language and Style）** 将主题切换为 **Carbon** 并保存应用。
-  - 支持实时仪表盘卡片、Simple / Pro 导航切换、侧边栏折叠快捷键（`Ctrl` / `Cmd` + `\`）、深浅色模式及设备速度识别（默认配合 `nlbwmon` 或可选 `nftables` 采样）。
+  - 支持实时仪表盘卡片、Simple / Pro 导航切换、侧边栏折叠快捷键（`Ctrl` / `Cmd` + `\`）、深浅色模式及设备速度识别。
 
 #### 3. MaoFan 主题（`shell/maofan.sh`）
 
@@ -169,7 +169,7 @@
   - 下载 `maofan-apk.pub` 写入 `files/etc/apk/keys/maofan-apk.pub` 与构建期 `/home/build/immortalwrt/keys/maofan-apk.pub`；
   - 下载 x86_64 静态二进制 `maofan-stun-linux-amd64`，校验 SHA-256 与 ELF 头后注入 `files/usr/libexec/maofan-stun`（即固件 `/usr/libexec/maofan-stun`），用于 RFC 5780 STUN NAT 探测。
 - **配置与使用**：
-  - 依赖 `ucode`、`ucode-mod-fs`、`ucode-mod-ubus`、`ucode-mod-uci`、`rpcd` 与 `luci-base`，本项目已具备；`nlbwmon` / `luci-app-nlbwmon` 可选但已默认包含。
+  - 依赖 `ucode`、`ucode-mod-fs`、`ucode-mod-ubus`、`ucode-mod-uci`、`rpcd` 与 `luci-base`，本项目已具备；本项目不包含 `nlbwmon`，MaoFan 会自动回退到 conntrack 统计。
   - 新版 Release 默认关闭自动 STUN/DoH（`auto_nat='0'`）、关闭 Bing 壁纸（`wallpaper_mode='local'`）与自动更新检查（`update_check='0'`），并保留既有 `/etc/config/maofan` 配置；
   - 刷机后在 LuCI **系统 -> 系统 -> 语言和界面（Language and Style）** 选择 **MaoFan**，或执行以下命令后刷新页面：
     ```sh
@@ -333,7 +333,7 @@
   ```
 - **模块机制**：
   - 从 GitHub Releases `latest` 解析并下载 `luci-app-appflow` 主程序与 `luci-app-appflow-icons` 图标包，通过 `apk adbdump` 校验包名并按 `<name>-<version>.apk` 规范注入 `/home/build/immortalwrt/packages/`；
-  - 自动探测可选中文语言包 `luci-i18n-appflow-zh-cn-*.apk`：上游尚未发布时只打印提示并跳过，不影响构建；后续 Release 包含该资产时会自动注入，并由 `x86-64/build.sh` 追加 `luci-i18n-appflow-zh-cn` 到 `PACKAGES`；
+  - 自动探测可选中文语言包 `luci-i18n-appflow-zh-cn-*.apk`：上游 Release 未提供时，使用源仓库 `po/zh_Hans/appflow.po` 本地编译 `.lmo` 并打包为 `luci-i18n-appflow-zh-cn`，再由 `x86-64/build.sh` 追加到 `PACKAGES`；
   - 依赖包 `ucode-mod-socket` 由 `CUSTOM_PACKAGES` 随包安装；`netifyd` 与插件来自本项目的 Netify Agent v5 模块。
 - **配置与使用**：
   - 依赖 `luci-base`、`netifyd`、`ucode-mod-fs`、`ucode-mod-socket`、`ucode-mod-ubus`、`ucode-mod-uci`、`ucode-mod-uloop`；
@@ -346,11 +346,12 @@
 - **官方签名 feed**：https://hudra0.github.io/qosmate/25.12/
 - **构建配置**（`shell/apk-custom-packages.sh`）：
   ```bash
-  CUSTOM_PACKAGES="$CUSTOM_PACKAGES qosmate luci-app-qosmate"
+  CUSTOM_PACKAGES="$CUSTOM_PACKAGES qosmate luci-app-qosmate luci-i18n-qosmate-zh-cn"
   ```
 - **模块机制**：
   - 下载官方 feed 的签名索引 `25.12/packages.adb` 与验签公钥 `qosmate.pem`；
   - 从签名索引解析 `qosmate`、`luci-app-qosmate` 的实际版本，下载对应 APK 并通过 `apk adbdump` 校验包名与版本后注入 `/home/build/immortalwrt/packages/`；
+  - 从 `hudra0/luci-app-qosmate` 对应版本标签下载 `po/zh_Hans/qosmate.po`，本地编译 `qosmate.zh-cn.lmo` 并打包为 `luci-i18n-qosmate-zh-cn`；
   - 将 `qosmate.pem` 写入 `files/etc/apk/keys/qosmate.pem` 与构建期 `/home/build/immortalwrt/keys/qosmate.pem`。
 - **依赖与使用**：
   - 依赖 `firewall4`、`kmod-sched`、`ip-full`、`kmod-veth`、`tc-full`、`kmod-netem`、`kmod-sched-ctinfo`、`kmod-ifb`、`kmod-sched-cake`、`kmod-sched-red`、`coreutils-sleep`、`luci-lib-jsonc`、`lua`、`jq`，由包依赖从 ImmortalWrt 官方源自动补齐；

@@ -93,6 +93,9 @@ QOSMATE_URL="${FEED_URL}/qosmate-${QOSMATE_VER}.apk"
 LUCI_QOSMATE_URL="${FEED_URL}/luci-app-qosmate-${LUCI_QOSMATE_VER}.apk"
 QOSMATE_APK="${TMP_DIR}/qosmate-${QOSMATE_VER}.apk"
 LUCI_QOSMATE_APK="${TMP_DIR}/luci-app-qosmate-${LUCI_QOSMATE_VER}.apk"
+I18N_APK="${TMP_DIR}/luci-i18n-qosmate-zh-cn-${LUCI_QOSMATE_VER}.apk"
+PO_FILE="${TMP_DIR}/qosmate.zh_Hans.po"
+QOSMATE_TAG="v${QOSMATE_VER%-*}"
 
 echo "正在下载 QoSmate 主程序 APK: ${QOSMATE_URL}"
 if ! http_fetch_to_file "$QOSMATE_URL" "$QOSMATE_APK"; then
@@ -106,10 +109,19 @@ if ! http_fetch_to_file "$LUCI_QOSMATE_URL" "$LUCI_QOSMATE_APK"; then
     exit 1
 fi
 
+echo "正在下载 QoSmate 中文翻译源文件 (${QOSMATE_TAG})..."
+if ! fetch_github_content_file "hudra0/luci-app-qosmate" "$QOSMATE_TAG" "po/zh_Hans/qosmate.po" "$PO_FILE"; then
+    gha_error "$SELF_FILE" "QoSmate 中文翻译源文件下载失败" "${LAST_HTTP_REASON:-无法获取 hudra0/luci-app-qosmate ${QOSMATE_TAG} 的 po/zh_Hans/qosmate.po}"
+    exit 1
+fi
+build_luci_i18n_apk "$APK_BIN" "$I18N_APK" \
+    "luci-i18n-qosmate-zh-cn" "$LUCI_QOSMATE_VER" "qosmate" "$PO_FILE" \
+    "luci-app-qosmate" "GPL-3.0-or-later" "${SCRIPT_DIR}/po2lmo.py" "${TMP_DIR}/i18n-stage"
+
 cp -v "$KEY_FILE" "${KEYS_DIR}/qosmate.pem"
 cp -v "$KEY_FILE" "${BUILDER_KEYS_DIR}/qosmate.pem"
 
-rm -f "${PKG_DIR}"/qosmate-[0-9]*.apk "${PKG_DIR}"/luci-app-qosmate-[0-9]*.apk
+rm -f "${PKG_DIR}"/qosmate-[0-9]*.apk "${PKG_DIR}"/luci-app-qosmate-[0-9]*.apk "${PKG_DIR}"/luci-i18n-qosmate-zh-cn-[0-9]*.apk
 
 copy_canonical_apk() {
     local pkg_name="$1"
@@ -130,6 +142,7 @@ copy_canonical_apk() {
 
 copy_canonical_apk "qosmate" "$QOSMATE_VER" "$QOSMATE_APK"
 copy_canonical_apk "luci-app-qosmate" "$LUCI_QOSMATE_VER" "$LUCI_QOSMATE_APK"
+copy_canonical_apk "luci-i18n-qosmate-zh-cn" "$LUCI_QOSMATE_VER" "$I18N_APK"
 
 rm -rf "$TMP_DIR"
 

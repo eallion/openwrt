@@ -78,12 +78,29 @@ ICONS_APK_FILE="${TMP_DIR}/$(basename "$ICONS_APK_URL")"
 fetch_asset "$MAIN_APK_URL" "$MAIN_APK_FILE" "AppFlow 主程序 APK"
 fetch_asset "$ICONS_APK_URL" "$ICONS_APK_FILE" "AppFlow 图标包 APK"
 
+MAIN_CANONICAL=$(get_canonical_apk_name "$APK_BIN" "$MAIN_APK_FILE")
+if [ -z "$MAIN_CANONICAL" ]; then
+    gha_error "$SELF_FILE" "AppFlow APK 元数据解析失败" "无法从 $(basename "$MAIN_APK_FILE") 读取包名或版本号"
+    exit 1
+fi
+APPFLOW_VER="${MAIN_CANONICAL#luci-app-appflow-}"
+APPFLOW_VER="${APPFLOW_VER%.apk}"
+
 I18N_APK_FILE=""
 if [ -n "$I18N_APK_URL" ]; then
     I18N_APK_FILE="${TMP_DIR}/$(basename "$I18N_APK_URL")"
     fetch_asset "$I18N_APK_URL" "$I18N_APK_FILE" "AppFlow 中文语言包 APK"
 else
-    echo "未发现 AppFlow 中文语言包资产 (luci-i18n-appflow-zh-cn)，当前跳过（后续发布后自动启用）"
+    echo "上游 Release 暂未提供 luci-i18n-appflow-zh-cn APK，使用仓库 po/zh_Hans/appflow.po 本地编译"
+    PO_FILE="${TMP_DIR}/appflow.zh_Hans.po"
+    if ! fetch_github_content_file "$REPO" "$RELEASE_TAG" "po/zh_Hans/appflow.po" "$PO_FILE"; then
+        gha_error "$SELF_FILE" "AppFlow 中文翻译源文件下载失败" "${LAST_HTTP_REASON:-无法从 ${REPO} 获取 po/zh_Hans/appflow.po}"
+        exit 1
+    fi
+    I18N_APK_FILE="${TMP_DIR}/luci-i18n-appflow-zh-cn-${APPFLOW_VER}.apk"
+    build_luci_i18n_apk "$APK_BIN" "$I18N_APK_FILE" \
+        "luci-i18n-appflow-zh-cn" "$APPFLOW_VER" "appflow" "$PO_FILE" \
+        "luci-app-appflow" "Apache-2.0" "${SCRIPT_DIR}/po2lmo.py" "${TMP_DIR}/i18n-stage"
 fi
 
 rm -f "${PKG_DIR}"/luci-app-appflow-[0-9]*.apk "${PKG_DIR}"/luci-app-appflow-icons-*.apk "${PKG_DIR}"/luci-i18n-appflow-zh-cn-*.apk
@@ -109,9 +126,7 @@ copy_canonical_apk() {
 
 copy_canonical_apk "luci-app-appflow" "$MAIN_APK_FILE"
 copy_canonical_apk "luci-app-appflow-icons" "$ICONS_APK_FILE"
-if [ -n "$I18N_APK_FILE" ]; then
-    copy_canonical_apk "luci-i18n-appflow-zh-cn" "$I18N_APK_FILE"
-fi
+copy_canonical_apk "luci-i18n-appflow-zh-cn" "$I18N_APK_FILE"
 
 rm -rf "$TMP_DIR"
 
