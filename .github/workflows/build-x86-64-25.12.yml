@@ -177,13 +177,13 @@ jobs:
         uses: dawidd6/action-send-mail@v24
         if: steps.tag.outputs.status == 'success' && !cancelled()
         with:
-          server_address: mail.smtp2go.com
-          server_port: 465
+          server_address: ${{secrets.MAIL_HOST}}
+          server_port: 578
           secure: true
           username: ${{secrets.MAIL_USERNAME}}
           password: ${{secrets.MAIL_PASSWORD}}
           subject: ImmortalWrt Build Successful
-          to: eallion.s+github@gmail.com
+          to: ${{secrets.MAIL_TO}}
           from: 'ImmortalWrt Build <${{secrets.MAIL_USERNAME}}>'
           html_body: file://email_body.md
           ignore_cert: true
