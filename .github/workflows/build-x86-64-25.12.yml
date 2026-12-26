@@ -23,6 +23,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -169,9 +172,6 @@ jobs:
           files: |
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz.sha256
-          token: ${{ secrets.TOKEN_FOR_OPENWRT }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN_FOR_OPENWRT }}
 
       - name: Send mail
         uses: dawidd6/action-send-mail@v24
