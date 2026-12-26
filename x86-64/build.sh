@@ -2,7 +2,6 @@
 # 初始化可选开关，除非显式传入 yes 否则一律关闭
 PROFILE="${PROFILE:-4096}"
 [ "${INCLUDE_DOCKER:-no}" = "yes" ] || INCLUDE_DOCKER="no"
-[ "${ENABLE_PPPOE:-no}" = "yes" ] || ENABLE_PPPOE="no"
 
 # 加载公共构建辅助与 GitHub Actions 诊断函数
 if [ -f shell/module-common.sh ]; then
@@ -12,20 +11,8 @@ fi
 # 初始化第三方包变量，确保未显式开启时为空
 CUSTOM_PACKAGES=""
 
-# 检测版本系统（25.12 引入了 apk 包管理器与 Linux 6.12，24.10 使用传统 opkg）
-IS_2410=0
-if ! command -v apk >/dev/null 2>&1 && ! grep -q "CONFIG_LINUX_6_12=y" .config 2>/dev/null; then
-    IS_2410=1
-fi
-
-if [ "$IS_2410" -eq 1 ]; then
-    if [ -f shell/custom-packages.sh ]; then
-        source shell/custom-packages.sh
-    fi
-else
-    if [ -f shell/apk-custom-packages.sh ]; then
-        source shell/apk-custom-packages.sh
-    fi
+if [ -f shell/apk-custom-packages.sh ]; then
+    source shell/apk-custom-packages.sh
 fi
 if [ -f shell/switch_repository.sh ]; then
     source shell/switch_repository.sh
@@ -43,37 +30,20 @@ else
     mkdir -p /home/build/immortalwrt/extra-packages
     THIRD_PARTY_CACHE_DIR="/home/build/immortalwrt/dl"
     mkdir -p "$THIRD_PARTY_CACHE_DIR"
-    if [ "$IS_2410" -eq 1 ]; then
-        echo "正在同步 24.10 第三方 IPK 软件仓库..."
-        STORE_REPO_DIR="${THIRD_PARTY_CACHE_DIR}/store-repo"
-        if [ -d "${STORE_REPO_DIR}/.git" ]; then
-            if ! git -C "$STORE_REPO_DIR" fetch --depth=1 origin || ! git -C "$STORE_REPO_DIR" checkout -f FETCH_HEAD; then
-                gha_error "x86-64/build.sh" "第三方 IPK 仓库更新失败" "无法更新缓存的 https://github.com/wukongdaily/store.git，请检查 GitHub 连通性"
-                exit 1
-            fi
-        elif ! git clone --depth=1 https://github.com/wukongdaily/store.git "$STORE_REPO_DIR"; then
-            gha_error "x86-64/build.sh" "第三方 IPK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/store.git，请检查 GitHub 连通性"
+    echo "正在同步 25.12 第三方 APK 软件仓库..."
+    STORE_APK_REPO_DIR="${THIRD_PARTY_CACHE_DIR}/store-apk-repo"
+    if [ -d "${STORE_APK_REPO_DIR}/.git" ]; then
+        if ! git -c safe.directory="$STORE_APK_REPO_DIR" -C "$STORE_APK_REPO_DIR" fetch --depth=1 origin || ! git -c safe.directory="$STORE_APK_REPO_DIR" -C "$STORE_APK_REPO_DIR" checkout -f FETCH_HEAD; then
+            gha_error "x86-64/build.sh" "第三方 APK 仓库更新失败" "无法更新缓存的 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
             exit 1
         fi
-        cp -r "${STORE_REPO_DIR}/run/x86/"* /home/build/immortalwrt/extra-packages/
-        echo "文件已拷贝至 extra-packages，开始解压整理 IPK..."
-        sh shell/prepare-packages.sh || { gha_error "x86-64/build.sh" "IPK 整理失败" "shell/prepare-packages.sh 执行失败"; exit 1; }
-    else
-        echo "正在同步 25.12 第三方 APK 软件仓库..."
-        STORE_APK_REPO_DIR="${THIRD_PARTY_CACHE_DIR}/store-apk-repo"
-        if [ -d "${STORE_APK_REPO_DIR}/.git" ]; then
-            if ! git -C "$STORE_APK_REPO_DIR" fetch --depth=1 origin || ! git -C "$STORE_APK_REPO_DIR" checkout -f FETCH_HEAD; then
-                gha_error "x86-64/build.sh" "第三方 APK 仓库更新失败" "无法更新缓存的 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
-                exit 1
-            fi
-        elif ! git clone --depth=1 https://github.com/wukongdaily/apk.git "$STORE_APK_REPO_DIR"; then
-            gha_error "x86-64/build.sh" "第三方 APK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
-            exit 1
-        fi
-        cp -r "${STORE_APK_REPO_DIR}/run/x86/"* /home/build/immortalwrt/extra-packages/
-        echo "文件已拷贝至 extra-packages，开始解压整理 APK..."
-        sh shell/apk-prepare-packages.sh || { gha_error "x86-64/build.sh" "APK 整理失败" "shell/apk-prepare-packages.sh 执行失败"; exit 1; }
+    elif ! git clone --depth=1 https://github.com/wukongdaily/apk.git "$STORE_APK_REPO_DIR"; then
+        gha_error "x86-64/build.sh" "第三方 APK 仓库克隆失败" "无法克隆 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
+        exit 1
     fi
+    cp -r "${STORE_APK_REPO_DIR}/run/x86/"* /home/build/immortalwrt/extra-packages/
+    echo "文件已拷贝至 extra-packages，开始解压整理 APK..."
+    sh shell/apk-prepare-packages.sh || { gha_error "x86-64/build.sh" "APK 整理失败" "shell/apk-prepare-packages.sh 执行失败"; exit 1; }
     ls -lah /home/build/immortalwrt/packages/
 fi
 

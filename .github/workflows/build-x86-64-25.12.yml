@@ -18,22 +18,6 @@ on:
         options:
           - 'yes'
           - 'no'
-      enable_pppoe:
-        description: "是否配置 PPPoE 拨号信息？"
-        required: true
-        default: 'no'
-        type: choice
-        options:
-        - 'yes'
-        - 'no'
-      pppoe_account:
-        description: "宽带账号 (若启用 PPPoE)"
-        required: false
-        default: '123456'
-      pppoe_password:
-        description: "宽带密码 (若启用 PPPoE)"
-        required: false
-        default: '123456'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,9 +47,6 @@ jobs:
         env:
           INPUT_PROFILE: ${{ inputs.profile || '4096' }}
           INPUT_INCLUDE_DOCKER: ${{ inputs.include_docker || 'no' }}
-          INPUT_ENABLE_PPPOE: ${{ inputs.enable_pppoe || 'no' }}
-          INPUT_PPPOE_ACCOUNT: ${{ inputs.pppoe_account || '123456' }}
-          INPUT_PPPOE_PASSWORD: ${{ inputs.pppoe_password || '123456' }}
         run: |
           profile="${INPUT_PROFILE:-4096}"
 
@@ -75,30 +56,15 @@ jobs:
             include_docker="no"
           fi
 
-          if [ "$INPUT_ENABLE_PPPOE" = "yes" ]; then
-            enable_pppoe="yes"
-          else
-            enable_pppoe="no"
-          fi
-
-          pppoe_account="${INPUT_PPPOE_ACCOUNT:-123456}"
-          pppoe_password="${INPUT_PPPOE_PASSWORD:-123456}"
-
           {
             echo "profile=$profile"
             echo "include_docker=$include_docker"
-            echo "enable_pppoe=$enable_pppoe"
-            echo "pppoe_account=$pppoe_account"
-            echo "pppoe_password=$pppoe_password"
           } >> "$GITHUB_ENV"
 
       - name: Build ImmortalWrt-x86-64-EFI
         run: |
           profiles="${{ env.profile }}"
           include_docker="${{ env.include_docker }}"
-          enable_pppoe="${{ env.enable_pppoe }}"
-          pppoe_account="${{ env.pppoe_account }}"
-          pppoe_password="${{ env.pppoe_password }}"
           
           IFS=',' read -r -a profile_array <<< "$profiles"
           
@@ -115,9 +81,6 @@ jobs:
               -v "${{ github.workspace }}/x86-64/build.sh:/home/build/immortalwrt/build.sh" \
               -e PROFILE="$profile" \
               -e INCLUDE_DOCKER="$include_docker" \
-              -e ENABLE_PPPOE="$enable_pppoe" \
-              -e PPPOE_ACCOUNT="$pppoe_account" \
-              -e PPPOE_PASSWORD="$pppoe_password" \
               -e GITHUB_ACTIONS="$GITHUB_ACTIONS" \
               -e GITHUB_TOKEN="${{ github.token }}" \
               immortalwrt/imagebuilder:x86-64-openwrt-25.12.2 /bin/bash /home/build/immortalwrt/build.sh

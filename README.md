@@ -72,9 +72,6 @@
 | --- | --- | --- |
 | `profile` | `4096` | 固件根分区大小（单位 MB），支持英文逗号分隔多个值以连续构建（如 `4096`） |
 | `include_docker` | `no` | 是否预安装 Docker 管理插件（`yes` 时追加 `luci-i18n-dockerman-zh-cn`） |
-| `enable_pppoe` | `no` | 预留宽带拨号开关环境变量（默认 `no`） |
-| `pppoe_account` | `123456` | 宽带账号环境变量（供扩展使用） |
-| `pppoe_password` | `123456` | 宽带密码环境变量（供扩展使用） |
 
 工作流启动容器时会自动透传 `GITHUB_ACTIONS` 与 `${{ github.token }}`，用于启用 Actions 日志注解并缓解 `api.github.com` 限流。
 
@@ -95,6 +92,7 @@
 
 - **[files/etc/uci-defaults/99-custom.sh](files/etc/uci-defaults/99-custom.sh)**
   - 将默认防火墙 `@zone[1]`（WAN 区域）入站设为 `ACCEPT` 方便首次访问 WebUI；
+  - 幂等添加 `time.android.com` → `203.107.6.88` 的 DHCP 域名映射，已存在时跳过，避免保留配置刷机后重复累积；
   - 固定 LAN 口为静态 IP `192.168.0.1`（掩码 `255.255.255.0`）；
   - 将 dropbear SSH 限制在 `lan` 接口；SFTP 由 `openssh-sftp-server` 提供 `/usr/libexec/sftp-server`；
   - 若固件包含 Docker（检测到 `dockerd`），自动创建 `docker` 防火墙区域（`172.16.0.0/12`）与 `docker <-> lan / wan` 转发规则；
