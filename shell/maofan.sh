@@ -4,10 +4,12 @@
 # 功能：
 # 1. 从 eallion/luci-theme-maofan 官方 Releases latest 获取：
 #    - 三个已签名 APK：maofan-data、luci-app-maofan、luci-theme-maofan
+#    - 校验清单：SHA256SUMS.txt
 #    - 验签公钥：maofan-apk.pub（写入固件 /etc/apk/keys 与构建期 keys 目录）
 #    - x86_64 静态 STUN 探测二进制：maofan-stun-linux-amd64（注入固件 /usr/libexec/maofan-stun）
-# 2. 通过 apk adbdump 读取包内真实 name 与 version，按 <name>-<version>.apk 规范
-#    重命名后注入 /home/build/immortalwrt/packages/
+# 2. 校验收到的 APK 与 STUN 二进制 SHA-256，再通过 apk adbdump 读取包内真实
+#    name 与 version，按 <name>-<version>.apk 规范重命名后注入
+#    /home/build/immortalwrt/packages/
 # 3. 仅当本地签名私钥存在时生成已签名 packages.adb，否则清理旧索引交由 ImageBuilder 签发
 # ==============================================================================
 
@@ -79,21 +81,41 @@ APP_APK_URL=$(asset_url_or_fallback '/luci-app-maofan-[0-9][^/]*\.apk$' "luci-ap
 THEME_APK_URL=$(asset_url_or_fallback '/luci-theme-maofan-[0-9][^/]*\.apk$' "luci-theme-maofan-${RELEASE_VER}.apk")
 KEY_URL=$(asset_url_or_fallback '/maofan-apk\.pub$' "maofan-apk.pub")
 STUN_URL=$(asset_url_or_fallback '/maofan-stun-linux-amd64$' "maofan-stun-linux-amd64")
+SUMS_URL=$(asset_url_or_fallback '/SHA256SUMS\.txt$' "SHA256SUMS.txt")
 
 DATA_APK_FILE="${TMP_DIR}/$(basename "$DATA_APK_URL")"
 APP_APK_FILE="${TMP_DIR}/$(basename "$APP_APK_URL")"
 THEME_APK_FILE="${TMP_DIR}/$(basename "$THEME_APK_URL")"
 KEY_FILE="${TMP_DIR}/maofan-apk.pub"
 STUN_FILE="${TMP_DIR}/maofan-stun-linux-amd64"
+SUMS_FILE="${TMP_DIR}/SHA256SUMS.txt"
 
 fetch_asset "$DATA_APK_URL" "$DATA_APK_FILE" "MaoFan 数据后端 APK"
 fetch_asset "$APP_APK_URL" "$APP_APK_FILE" "MaoFan LuCI 应用 APK"
 fetch_asset "$THEME_APK_URL" "$THEME_APK_FILE" "MaoFan 主题 APK"
 fetch_asset "$KEY_URL" "$KEY_FILE" "MaoFan APK 验签公钥"
 fetch_asset "$STUN_URL" "$STUN_FILE" "MaoFan STUN 探测二进制"
+fetch_asset "$SUMS_URL" "$SUMS_FILE" "MaoFan SHA-256 校验清单"
 
 if ! grep -q 'BEGIN PUBLIC KEY' "$KEY_FILE"; then
     gha_error "$SELF_FILE" "MaoFan 公钥格式异常" "下载的 maofan-apk.pub 不是有效的 PEM 公钥"
+    exit 1
+fi
+
+VERIFY_SUMS="${TMP_DIR}/verify.sums"
+: > "$VERIFY_SUMS"
+for asset_file in "$DATA_APK_FILE" "$APP_APK_FILE" "$THEME_APK_FILE" "$STUN_FILE"; do
+    asset_name=$(basename "$asset_file")
+    sum_line=$(awk -v f="$asset_name" '$2 == f { print; exit }' "$SUMS_FILE")
+    if [ -z "$sum_line" ]; then
+        gha_error "$SELF_FILE" "MaoFan SHA-256 清单不完整" "SHA256SUMS.txt 中缺少 ${asset_name}"
+        exit 1
+    fi
+    printf '%s\n' "$sum_line" >> "$VERIFY_SUMS"
+done
+echo "正在校验 MaoFan Release 文件 SHA-256..."
+if ! (cd "$TMP_DIR" && sha256sum -c "$VERIFY_SUMS"); then
+    gha_error "$SELF_FILE" "MaoFan SHA-256 校验失败" "下载的 APK 或 STUN 二进制与 SHA256SUMS.txt 不匹配"
     exit 1
 fi
 

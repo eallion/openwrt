@@ -167,11 +167,12 @@
   CUSTOM_PACKAGES="$CUSTOM_PACKAGES maofan-data luci-app-maofan luci-theme-maofan"
   ```
 - **模块机制**：
-  - 从 GitHub Releases `latest` 解析并下载三个已签名 APK（`maofan-data`、`luci-app-maofan`、`luci-theme-maofan`），通过 `apk adbdump` 按 `<name>-<version>.apk` 规范重命名后注入 `/home/build/immortalwrt/packages/`；
+  - 从 GitHub Releases `latest` 解析并下载 `SHA256SUMS.txt`、三个已签名 APK（`maofan-data`、`luci-app-maofan`、`luci-theme-maofan`）、`maofan-apk.pub` 与 `maofan-stun-linux-amd64`，并对 APK 与 STUN 二进制执行 SHA-256 校验；通过 `apk adbdump` 按 `<name>-<version>.apk` 规范重命名后注入 `/home/build/immortalwrt/packages/`；
   - 下载 `maofan-apk.pub` 写入 `files/etc/apk/keys/maofan-apk.pub` 与构建期 `/home/build/immortalwrt/keys/maofan-apk.pub`；
-  - 下载 x86_64 静态二进制 `maofan-stun-linux-amd64`，校验 ELF 头后注入 `files/usr/libexec/maofan-stun`（即固件 `/usr/libexec/maofan-stun`），用于 RFC 5780 STUN NAT 探测。
+  - 下载 x86_64 静态二进制 `maofan-stun-linux-amd64`，校验 SHA-256 与 ELF 头后注入 `files/usr/libexec/maofan-stun`（即固件 `/usr/libexec/maofan-stun`），用于 RFC 5780 STUN NAT 探测。
 - **配置与使用**：
   - 依赖 `ucode`、`ucode-mod-fs`、`ucode-mod-ubus`、`ucode-mod-uci`、`rpcd` 与 `luci-base`，本项目已具备；`nlbwmon` / `luci-app-nlbwmon` 可选但已默认包含。
+  - 新版 Release 默认关闭自动 STUN/DoH（`auto_nat='0'`）、关闭 Bing 壁纸（`wallpaper_mode='local'`）与自动更新检查（`update_check='0'`），并保留既有 `/etc/config/maofan` 配置；
   - 刷机后在 LuCI **系统 -> 系统 -> 语言和界面（Language and Style）** 选择 **MaoFan**，或执行以下命令后刷新页面：
     ```sh
     uci set luci.themes.Maofan='/luci-static/maofan'

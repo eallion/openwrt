@@ -70,7 +70,7 @@
 # CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-carbon"
 
 # MaoFan 猫点饭主题与家庭网络仪表盘 by eallion
-# CUSTOM_PACKAGES="$CUSTOM_PACKAGES maofan-data luci-app-maofan luci-theme-maofan"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES maofan-data luci-app-maofan luci-theme-maofan"
 
 # Netify Agent v5 (DPI 深度包检测、本地日志与 Socket 流输出，自动注入官方 v5 源及验签公钥)
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES netifyd netify-proc-core netify-sink-log netify-sink-socket"
