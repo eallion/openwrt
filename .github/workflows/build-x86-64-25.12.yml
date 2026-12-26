@@ -179,7 +179,7 @@ jobs:
         if: steps.tag.outputs.status == 'success' && !cancelled()
         with:
           server_address: ${{secrets.MAIL_HOST}}
-          server_port: 578
+          server_port: 465
           secure: true
           username: ${{secrets.MAIL_USERNAME}}
           password: ${{secrets.MAIL_PASSWORD}}
