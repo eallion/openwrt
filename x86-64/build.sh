@@ -33,7 +33,8 @@ else
     echo "正在同步 25.12 第三方 APK 软件仓库..."
     STORE_APK_REPO_DIR="${THIRD_PARTY_CACHE_DIR}/store-apk-repo"
     if [ -d "${STORE_APK_REPO_DIR}/.git" ]; then
-        if ! git -c safe.directory="$STORE_APK_REPO_DIR" -C "$STORE_APK_REPO_DIR" fetch --depth=1 origin || ! git -c safe.directory="$STORE_APK_REPO_DIR" -C "$STORE_APK_REPO_DIR" checkout -f FETCH_HEAD; then
+        git config --global --add safe.directory "$STORE_APK_REPO_DIR" >/dev/null 2>&1 || true
+        if ! git -C "$STORE_APK_REPO_DIR" fetch --depth=1 origin || ! git -C "$STORE_APK_REPO_DIR" checkout -f FETCH_HEAD; then
             gha_error "x86-64/build.sh" "第三方 APK 仓库更新失败" "无法更新缓存的 https://github.com/wukongdaily/apk.git，请检查 GitHub 连通性"
             exit 1
         fi
