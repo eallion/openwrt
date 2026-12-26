@@ -59,7 +59,6 @@ PACKAGES="$PACKAGES irqbalance"
 
 PACKAGES="$PACKAGES luci-app-autoreboot luci-i18n-autoreboot-zh-cn"
 PACKAGES="$PACKAGES luci-app-homeproxy luci-i18n-homeproxy-zh-cn"
-PACKAGES="$PACKAGES luci-app-netdata luci-i18n-netdata-zh-cn"
 PACKAGES="$PACKAGES luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tailscale"
 PACKAGES="$PACKAGES luci-app-uhttpd luci-i18n-uhttpd-zh-cn"
 PACKAGES="$PACKAGES luci-app-vlmcsd luci-i18n-vlmcsd-zh-cn"
