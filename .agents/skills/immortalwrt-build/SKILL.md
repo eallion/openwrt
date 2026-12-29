@@ -11,6 +11,8 @@ description: 维护本 ImmortalWrt 25.12 x86-64 ImageBuilder 仓库时使用，�
 - `shell/apk-custom-packages.sh`：自定义模块启用开关。上游同步的包清单默认全部注释；不要擅自取消注释。
 - `shell/module-common.sh`：模块公共库，提供 `http_fetch_to_file`、`resolve_github_latest_release`、`fetch_github_content_file`、`get_canonical_apk_name`、`build_luci_i18n_apk`、`update_local_pkg_index` 等。
 - `shell/po2lmo.py`：纯 Python 的 gettext `.po` 转 LuCI `.lmo` 编译器，必须保留 `msgctxt`、复数与转义语义。
+- `shell/generate-release.py`：根据构建产物 manifest、上游 commit 与构建参数生成 `release.md`（Release note）和 `email.html`（独立 HTML 邮件）。
+- `shell/release-modules.tsv`：发布说明中“已启用模块”的元数据，格式为 `检测包名<TAB>模块名<TAB>说明`；是否显示由 manifest 中实际安装包动态决定。
 - `files/`：ImageBuilder 构建时通过 `FILES` 直接注入固件的文件。能在这里解决的页面/脚本问题不要依赖 `sysupgrade.conf`。
 - `x86-64/immortalwrt.config`：ImageBuilder 配置，当前为 ext4 combined EFI 镜像。
 - 产物：`immortalwrt-x86-64-generic-ext4-combined-efi.img.gz`，根文件系统为 ext4，不走 squashfs overlay。
@@ -37,7 +39,8 @@ description: 维护本 ImmortalWrt 25.12 x86-64 ImageBuilder 仓库时使用，�
 3. 用 `apk adbdump --format json` 读取包元数据，必要时用 `get_canonical_apk_name` 获取规范文件名；不要凭 URL 猜包名版本。
 4. 注入 `/home/build/immortalwrt/packages/` 后用 `update_local_pkg_index` 更新本地索引；带签名的 feed 同时把公钥写入 `files/etc/apk/keys/` 与构建期 `keys/`。
 5. 把包加入 `shell/apk-custom-packages.sh` 的启用行，并在 `x86-64/build.sh` 中按需增加条件追加逻辑。
-6. 用本地模拟测试验证：创建 `/home/build/immortalwrt/packages`、`keys`，准备 `apk` 可执行文件（可把本地 `apk.static` 软链为 `PATH` 中的 `apk`），运行模块脚本，检查下载包能被 `apk adbdump` 解析且文件名正确。测试后清理 `/home/build` 与临时目录。
+6. 若需要该模块出现在 Release note 与邮件通知的“已启用模块”表格，在 `shell/release-modules.tsv` 增加一行：`检测包名<TAB>模块名<TAB>说明`。检测包名选模块启用后必定写入 `bin/targets/x86/64/immortalwrt-x86-64-generic.manifest` 的核心包；不需要修改 `shell/generate-release.py` 或 workflow。
+7. 用本地模拟测试验证：创建 `/home/build/immortalwrt/packages`、`keys`，准备 `apk` 可执行文件（可把本地 `apk.static` 软链为 `PATH` 中的 `apk`），运行模块脚本，检查下载包能被 `apk adbdump` 解析且文件名正确。测试后清理 `/home/build` 与临时目录。
 
 ### 2. 修复 LuCI 中文缺失或不全
 
@@ -78,12 +81,20 @@ description: 维护本 ImmortalWrt 25.12 x86-64 ImageBuilder 仓库时使用，�
 - 先用 `git log`/`git show` 找引入提交，再复现；能用包元数据或 HTTP 响应证明的不要靠猜。
 - 上游同步说明：`shell/apk-custom-packages.sh` 中上游包清单保持注释，只维护本项目自定义模块。
 
-### 6. 提交前验证清单
+### 6. 修改 Release note 或邮件通知模板
+
+- 模板位于 `shell/generate-release.py`，生成 `release.md` 与 `email.html`。
+- workflow 使用 `body_path: release.md` 与 `html_body: file://email.html`；不要恢复旧 `release.txt` / `email_body.md` 逻辑或 `convert_markdown: true`。
+- “已启用模块”必须从 `immortalwrt-x86-64-generic.manifest` 动态读取，不在模板中写死模块列表；新增模块只在 `shell/release-modules.tsv` 增加元数据行。
+- 上游 commit SHA 与首行 message 由 check job 输出并通过 step env 传入生成脚本；仓库地址从 `GITHUB_REPOSITORY` 获取，不要写死 `eallion/openwrt`。
+- 修改后可用真实 Release 数据配合临时 manifest 运行 `python3 shell/generate-release.py`，将 `OUTPUT_DIR` 指向临时目录并检查生成的 Markdown 与 HTML。
+
+### 7. 提交前验证清单
 
 ```bash
 bash -n x86-64/build.sh shell/*.sh
 node --check files/www/luci-static/resources/view/*.js 2>/dev/null || true
-python3 -m py_compile shell/po2lmo.py && trash-put shell/__pycache__ 2>/dev/null || rm -rf shell/__pycache__
+python3 -m py_compile shell/po2lmo.py shell/generate-release.py && trash-put shell/__pycache__ 2>/dev/null || rm -rf shell/__pycache__
 git diff --check
 git status --short
 ```
