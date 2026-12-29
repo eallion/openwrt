@@ -1,0 +1,10 @@
+# 检测包名<TAB>模块名<TAB>说明（检测包出现在构建产物 manifest 中时视为模块已启用）
+luci-theme-maofan	MaoFan	主题与家庭网络仪表盘
+netifyd	Netify Agent v5	DPI 深度包检测、流日志与 Socket 输出
+luci-app-appflow	AppFlow	每应用流量统计与图标包
+qosmate	QoSmate	服务质量与按设备限速（含中文语言包）
+tailscale	Tailscale	上游最新静态二进制重打包
+luci-app-easytier	EasyTier	异地组网
+luci-theme-carbon	Carbon 主题	极简毛玻璃主题
+cloudflared	Cloudflared	Cloudflare Tunnel 客户端（上游最新二进制重打包）
+ddns-go	DDNS-GO	动态域名解析（上游最新二进制重打包）

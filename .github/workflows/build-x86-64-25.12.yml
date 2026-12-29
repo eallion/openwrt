@@ -38,6 +38,9 @@ permissions:
   contents: write
   actions: write
 
+env:
+  IMAGEBUILDER_IMAGE: immortalwrt/imagebuilder:x86-64-openwrt-25.12.2
+
 jobs:
   check:
     runs-on: ubuntu-22.04
@@ -45,7 +48,9 @@ jobs:
     outputs:
       update: ${{ steps.detect.outputs.update }}
       immortalwrt_sha: ${{ steps.detect.outputs.immortalwrt_sha }}
+      immortalwrt_msg: ${{ steps.detect.outputs.immortalwrt_msg }}
       homeproxy_sha: ${{ steps.detect.outputs.homeproxy_sha }}
+      homeproxy_msg: ${{ steps.detect.outputs.homeproxy_msg }}
 
     steps:
       - name: Detect upstream updates
@@ -58,18 +63,22 @@ jobs:
         run: |
           set -euo pipefail
 
-          IMMORTALWRT_SHA=$(gh api repos/immortalwrt/immortalwrt/commits/openwrt-25.12 --jq '.sha')
-          HOMEPROXY_SHA=$(gh api repos/immortalwrt/homeproxy/commits/master --jq '.sha')
+          IMMORTALWRT_COMMIT=$(gh api repos/immortalwrt/immortalwrt/commits/openwrt-25.12 --jq '[.sha, (.commit.message | split("\n")[0])] | @tsv')
+          IFS=$'\t' read -r IMMORTALWRT_SHA IMMORTALWRT_MSG <<< "$IMMORTALWRT_COMMIT"
+          HOMEPROXY_COMMIT=$(gh api repos/immortalwrt/homeproxy/commits/master --jq '[.sha, (.commit.message | split("\n")[0])] | @tsv')
+          IFS=$'\t' read -r HOMEPROXY_SHA HOMEPROXY_MSG <<< "$HOMEPROXY_COMMIT"
           STORED_IMMORTALWRT_SHA=$(gh variable get IMMORTALWRT_UPSTREAM_SHA 2>/dev/null || true)
           STORED_HOMEPROXY_SHA=$(gh variable get HOMEPROXY_UPSTREAM_SHA 2>/dev/null || true)
 
-          echo "immortalwrt/openwrt-25.12 最新 commit: ${IMMORTALWRT_SHA}"
-          echo "immortalwrt/homeproxy master 最新 commit: ${HOMEPROXY_SHA}"
+          echo "immortalwrt/openwrt-25.12 最新 commit: ${IMMORTALWRT_SHA} (${IMMORTALWRT_MSG})"
+          echo "immortalwrt/homeproxy master 最新 commit: ${HOMEPROXY_SHA} (${HOMEPROXY_MSG})"
           echo "上次构建记录的 immortalwrt commit: ${STORED_IMMORTALWRT_SHA:-<无>}"
           echo "上次构建记录的 homeproxy commit: ${STORED_HOMEPROXY_SHA:-<无>}"
 
           echo "immortalwrt_sha=${IMMORTALWRT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "immortalwrt_msg=${IMMORTALWRT_MSG}" >> "$GITHUB_OUTPUT"
           echo "homeproxy_sha=${HOMEPROXY_SHA}" >> "$GITHUB_OUTPUT"
+          echo "homeproxy_msg=${HOMEPROXY_MSG}" >> "$GITHUB_OUTPUT"
 
           if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${FORCE_BUILD}" = "yes" ]; then
             echo "手动选择强制构建，跳过上游更新判断"
@@ -147,7 +156,7 @@ jobs:
               -e INCLUDE_DOCKER="$include_docker" \
               -e GITHUB_ACTIONS="$GITHUB_ACTIONS" \
               -e GITHUB_TOKEN="${{ github.token }}" \
-              immortalwrt/imagebuilder:x86-64-openwrt-25.12.2 /bin/bash /home/build/immortalwrt/build.sh
+              "$IMAGEBUILDER_IMAGE" /bin/bash /home/build/immortalwrt/build.sh
           done
       
       - name: Generate Firmware SHA-256
@@ -158,78 +167,36 @@ jobs:
 
       - name: Generate release tag
         id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WEBHOOK_MESSAGE: ${{ github.event.client_payload.webhook_message }}
+          IMMORTALWRT_SHA: ${{ needs.check.outputs.immortalwrt_sha }}
+          IMMORTALWRT_MSG: ${{ needs.check.outputs.immortalwrt_msg }}
+          HOMEPROXY_SHA: ${{ needs.check.outputs.homeproxy_sha }}
+          HOMEPROXY_MSG: ${{ needs.check.outputs.homeproxy_msg }}
         run: |
-          SHA_TMP="`cat ${{ github.workspace }}/bin/targets/x86/64/sha256sums | grep 'immortalwrt-x86-64-generic-ext4-combined-efi.img.gz' | awk '{print $1}'`"
-          FILE_SIZE=$(du -b "${{ github.workspace }}/bin/targets/x86/64/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz" | awk '{print $1}')
-          FILE_SIZE_MB=$(awk -v size="$FILE_SIZE" 'BEGIN { printf "%.2f", size / (1024 * 1024) }')
+          set -euo pipefail
+          SHA_TMP=$(awk '/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz$/ {print $1}' bin/targets/x86/64/sha256sums)
+          FILE_SIZE=$(stat -c%s bin/targets/x86/64/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz)
+          FILE_SIZE_MB=$(awk -v size="$FILE_SIZE" 'BEGIN { printf "%.2f", size / 1048576 }')
+          CHECKSUM_SIZE=$(stat -c%s immortalwrt-x86-64-generic-ext4-combined-efi.img.gz.sha256)
           RELEASE_TAG=$(date +"%Y.%m.%d-%H%M")
-          CURRENT_DATE=$(TZ='Asia/Shanghai' date "+%a, %b %-e, %Y %H:%M:%S GMT+8")
-          echo "RELEASE_TAG=$RELEASE_TAG" >> $GITHUB_OUTPUT
-          touch release.txt
-          echo -e "### ImmortalWrt 25.12 x86-64\n" >> release.txt
-          echo -e "The current ImmortalWrt build is linked below. It is adviced to use the latest available release if possible.\n" >> release.txt
-          echo "| Meta | Detail |" >> release.txt
-          echo "| --- | --- |" >> release.txt
-          echo -e "| Trigger | ${{ 
-                      github.event_name == 'repository_dispatch' && github.event.client_payload.webhook_message || 
-                      github.event_name == 'workflow_dispatch' && 'Manual' || 
-                      github.event_name == 'push' && 'Push' || 
-                      github.event_name == 'schedule' && 'Schedule' || 
-                      'Unknown'
-                    }} |" >> release.txt
-          echo -e "| Image | [immortalwrt-x86-64-generic-ext4-combined-efi.img.gz](https://github.com/eallion/openwrt/releases/download/"$RELEASE_TAG"/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz) |" >> release.txt
-          echo -e "| Sha256 | "$SHA_TMP" |" >> release.txt
-          echo -e "| Date | $CURRENT_DATE |" >> release.txt
-          if [[ "${{ github.event_name }}" == "repository_dispatch" && ! -z "${{ github.event.client_payload.webhook_message }}" ]]; then
-            MESSAGE=$(echo "${{ github.event.client_payload.webhook_message }}" | tr '[:upper:]' '[:lower:]' | tr -d '"' | tr -d ' ' | sed 's/updated//g')
-            case "$MESSAGE" in
-              ddns-go|ddnsgo)
-                echo -e "| Source | [https://github.com/jeessy2/ddns-go](https://github.com/jeessy2/ddns-go) |" >> release.txt
-                ;;
-              cloudflared)
-                echo -e "| Source | [https://github.com/cloudflare/cloudflared](https://github.com/cloudflare/cloudflared) |" >> release.txt
-                ;;
-              immortalwrt)
-                echo -e "| Source | [https://github.com/immortalwrt/immortalwrt/tree/openwrt-25.12](https://github.com/immortalwrt/immortalwrt/tree/openwrt-25.12) |" >> release.txt
-                ;;
-              homeproxy)
-                echo -e "| Source | [https://github.com/immortalwrt/homeproxy](https://github.com/immortalwrt/homeproxy) |" >> release.txt
-                ;;
-              *)
-                echo -e "| Source | [https://github.com/immortalwrt/immortalwrt/tree/openwrt-25.12](https://github.com/immortalwrt/immortalwrt/tree/openwrt-25.12) |" >> release.txt
-                ;;
-            esac
-          else
-            echo -e "| Source | [https://github.com/immortalwrt/immortalwrt/tree/openwrt-25.12](https://github.com/immortalwrt/immortalwrt/tree/openwrt-25.12) |" >> release.txt
-          fi
-          echo -e "| Branch | openwrt-25.12 |" >> release.txt
-          echo -e "| Architecture | x86-64 |" >> release.txt
-          echo -e "| FS | ext4 |" >> release.txt
-          echo -e "| FI | EFI |" >> release.txt
-          echo -e "| Size | "$FILE_SIZE_MB" MB |" >> release.txt
-          echo -e "| Default IP | 192.168.0.1 |\n" >> release.txt
-          cp release.txt email_body.md
-          sed -i "s|$SHA_TMP|<code>$SHA_TMP<\/code>|g" release.txt
-          sed -i 's/192.168.0.1/<code>192.168.0.1<\/code>/g' release.txt
-          echo -e "### Check sha256sums\n" >> release.txt
-          echo -e '> Perhaps need to [download](https://github.com/eallion/openwrt/releases/download/"$RELEASE_TAG"/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz) first:\n' >> release.txt
-          echo '```bash' >> release.txt
-          echo "wget https://github.com/eallion/openwrt/releases/download/"$RELEASE_TAG"/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz" >> release.txt
-          echo -e '```\n' >> release.txt
-          echo -e 'One-click verification. Output `OK` to true:\n' >> release.txt
-          echo '```bash' >> release.txt
-          echo -e "echo \"$SHA_TMP *immortalwrt-x86-64-generic-ext4-combined-efi.img.gz\" | shasum -a 256 --check" >> release.txt
-          echo -e '```\n' >> release.txt
-          echo -e '### ImmortalWrt Downloads Archive\n' >> release.txt
-          echo -e "- [**downloads.immortalwrt.org**](https://downloads.immortalwrt.org/)" >> release.txt
-          echo "status=success" >> $GITHUB_OUTPUT
+          BUILD_DATE=$(TZ='Asia/Shanghai' date "+%Y-%m-%d %H:%M:%S GMT+8")
+          RELEASE_TAG="$RELEASE_TAG" \
+          IMAGE_SHA256="$SHA_TMP" \
+          IMAGE_SIZE_MB="$FILE_SIZE_MB" \
+          CHECKSUM_SIZE="$CHECKSUM_SIZE" \
+          BUILD_DATE="$BUILD_DATE" \
+          python3 shell/generate-release.py
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Upload ImmortWrt as release assets
         uses: softprops/action-gh-release@v3
         if: steps.tag.outputs.status == 'success' && !cancelled()
         with:
           tag_name: ${{ steps.tag.outputs.RELEASE_TAG }}
-          body_path: release.txt
+          body_path: release.md
           files: |
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz.sha256
@@ -255,9 +222,8 @@ jobs:
           secure: true
           username: ${{secrets.MAIL_USERNAME}}
           password: ${{secrets.MAIL_PASSWORD}}
-          subject: ImmortalWrt Build Successful
+          subject: ImmortalWrt 25.12 x86-64 构建成功｜${{ steps.tag.outputs.RELEASE_TAG }}
           to: ${{secrets.MAIL_TO}}
           from: 'ImmortalWrt Build <${{secrets.MAIL_FROM}}>'
-          html_body: file://email_body.md
+          html_body: file://email.html
           ignore_cert: true
-          convert_markdown: true

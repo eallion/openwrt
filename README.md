@@ -43,6 +43,8 @@
 | [shell/apk-custom-packages.sh](shell/apk-custom-packages.sh) | 25.12 APK 第三方插件及独立模块启用开关文件（取消注释即启用） |
 | [shell/apk-prepare-packages.sh](shell/apk-prepare-packages.sh) | 解压整理来自第三方仓库（`wukongdaily/apk.git`）的 `.run` 与 `.apk` 软件包 |
 | [shell/module-common.sh](shell/module-common.sh) | 独立模块公共库：GitHub API/网页双通道回退、HTTP 错误与限流诊断、`apk adbdump` 重命名与索引更新 |
+| [shell/generate-release.py](shell/generate-release.py) | 根据实际构建 manifest 生成 Release note（Markdown）与邮件通知（HTML） |
+| [shell/release-modules.tsv](shell/release-modules.tsv) | 发布说明模块展示元数据（按构建 manifest 实际安装包动态判定是否启用） |
 | [shell/easytier.sh](shell/easytier.sh) | EasyTier 独立模块安装脚本 |
 | [shell/carbon.sh](shell/carbon.sh) | Carbon 主题 APK 与公钥独立模块安装脚本 |
 | [shell/maofan.sh](shell/maofan.sh) | MaoFan 主题套件 APK、验签公钥与 STUN 二进制独立模块安装脚本 |
