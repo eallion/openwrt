@@ -1,6 +1,9 @@
 name: build-x86-64-immortalwrt-25.12
 
 on:
+  schedule:
+    # 每天 UTC 12:00 检查上游更新（北京时间 20:00，美东 07:00-08:00，美西 04:00-05:00）
+    - cron: '0 12 * * *'
   repository_dispatch:
     types: [immortalwrt-update-2512]
   workflow_dispatch:
@@ -18,16 +21,74 @@ on:
         options:
           - 'yes'
           - 'no'
+      force:
+        description: '是否跳过上游更新检查并强制构建'
+        required: true
+        default: 'no'
+        type: choice
+        options:
+          - 'no'
+          - 'yes'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: immortalwrt-daily-build
   cancel-in-progress: true
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
+  check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      update: ${{ steps.detect.outputs.update }}
+      immortalwrt_sha: ${{ steps.detect.outputs.immortalwrt_sha }}
+      homeproxy_sha: ${{ steps.detect.outputs.homeproxy_sha }}
+
+    steps:
+      - name: Detect upstream updates
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          IMMORTALWRT_SHA=$(gh api repos/immortalwrt/immortalwrt/commits/openwrt-25.12 --jq '.sha')
+          HOMEPROXY_SHA=$(gh api repos/immortalwrt/homeproxy/commits/master --jq '.sha')
+          STORED_IMMORTALWRT_SHA=$(gh variable get IMMORTALWRT_UPSTREAM_SHA 2>/dev/null || true)
+          STORED_HOMEPROXY_SHA=$(gh variable get HOMEPROXY_UPSTREAM_SHA 2>/dev/null || true)
+
+          echo "immortalwrt/openwrt-25.12 最新 commit: ${IMMORTALWRT_SHA}"
+          echo "immortalwrt/homeproxy master 最新 commit: ${HOMEPROXY_SHA}"
+          echo "上次构建记录的 immortalwrt commit: ${STORED_IMMORTALWRT_SHA:-<无>}"
+          echo "上次构建记录的 homeproxy commit: ${STORED_HOMEPROXY_SHA:-<无>}"
+
+          echo "immortalwrt_sha=${IMMORTALWRT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "homeproxy_sha=${HOMEPROXY_SHA}" >> "$GITHUB_OUTPUT"
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${FORCE_BUILD}" = "yes" ]; then
+            echo "手动选择强制构建，跳过上游更新判断"
+            echo "update=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$STORED_IMMORTALWRT_SHA" ] && [ "$IMMORTALWRT_SHA" = "$STORED_IMMORTALWRT_SHA" ] && \
+             [ -n "$STORED_HOMEPROXY_SHA" ] && [ "$HOMEPROXY_SHA" = "$STORED_HOMEPROXY_SHA" ]; then
+            echo "上游无更新，跳过构建"
+            echo "update=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "检测到上游更新，准备构建"
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.update == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
 
@@ -173,6 +234,17 @@ jobs:
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz.sha256
           token: ${{ github.token }}
+
+      - name: Record upstream commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          IMMORTALWRT_SHA: ${{ needs.check.outputs.immortalwrt_sha }}
+          HOMEPROXY_SHA: ${{ needs.check.outputs.homeproxy_sha }}
+        run: |
+          gh variable set IMMORTALWRT_UPSTREAM_SHA --body "$IMMORTALWRT_SHA"
+          gh variable set HOMEPROXY_UPSTREAM_SHA --body "$HOMEPROXY_SHA"
+          echo "已记录本次构建对应的上游 commit"
 
       - name: Send mail
         uses: dawidd6/action-send-mail@v24

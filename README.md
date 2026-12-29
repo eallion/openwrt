@@ -63,15 +63,19 @@
 
 ### 1. GitHub Actions 构建参数
 
-工作流支持以下两种触发方式：
+工作流支持以下触发方式：
 
-- **手动触发（`workflow_dispatch`）**：在仓库 **Actions -> build-x86-64-immortalwrt-25.12 -> Run workflow** 中配置参数后启动。
-- **Webhook 触发（`repository_dispatch`）**：事件类型为 `immortalwrt-update-2512`（默认使用工作流预设值构建）。
+- **每日定时检查（`schedule`）**：每天 UTC 12:00（北京时间 20:00，美东 07:00-08:00，美西 04:00-05:00）自动检查上游 `immortalwrt/immortalwrt` 的 `openwrt-25.12` 分支与 `immortalwrt/homeproxy` 的 `master` 分支最新 commit；任一与上次成功构建记录的 commit 不同才构建，无更新则跳过（仅记录 workflow log，不产生提交与邮件）。
+- **手动触发（`workflow_dispatch`）**：在仓库 **Actions -> build-x86-64-immortalwrt-25.12 -> Run workflow** 中配置参数后启动；默认仍先检查上游更新，选择 `force=yes` 可跳过检查强制构建。
+- **Webhook 触发（`repository_dispatch`）**：事件类型为 `immortalwrt-update-2512`（默认使用工作流预设值构建，同样执行上游更新检查）。
 
 | 参数名 | 默认值 | 说明 |
 | --- | --- | --- |
 | `profile` | `4096` | 固件根分区大小（单位 MB），支持英文逗号分隔多个值以连续构建（如 `4096`） |
 | `include_docker` | `no` | 是否预安装 Docker 管理插件（`yes` 时追加 `luci-i18n-dockerman-zh-cn`） |
+| `force` | `no` | `yes` 时跳过上游更新检查并强制构建 |
+
+上游 commit 记录保存在仓库变量 `IMMORTALWRT_UPSTREAM_SHA` 与 `HOMEPROXY_UPSTREAM_SHA` 中，构建成功生成 Release 后更新；检查与构建共用 `immortalwrt-daily-build` 并发组，新的检查会取消正在进行的旧构建。
 
 工作流启动容器时会自动透传 `GITHUB_ACTIONS` 与 `${{ github.token }}`，用于启用 Actions 日志注解并缓解 `api.github.com` 限流。
 
