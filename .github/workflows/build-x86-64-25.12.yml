@@ -94,7 +94,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Prepare cache directories
         run: mkdir -p dl
@@ -247,7 +247,7 @@ jobs:
           echo "已记录本次构建对应的上游 commit"
 
       - name: Send mail
-        uses: dawidd6/action-send-mail@v24
+        uses: dawidd6/action-send-mail@v25
         if: steps.tag.outputs.status == 'success' && !cancelled()
         with:
           server_address: ${{secrets.MAIL_HOST}}
