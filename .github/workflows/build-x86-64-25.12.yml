@@ -36,7 +36,6 @@ concurrency:
 
 permissions:
   contents: write
-  actions: write
 
 env:
   IMAGEBUILDER_IMAGE: immortalwrt/imagebuilder:x86-64-openwrt-25.12.2
@@ -67,8 +66,9 @@ jobs:
           IFS=$'\t' read -r IMMORTALWRT_SHA IMMORTALWRT_MSG <<< "$IMMORTALWRT_COMMIT"
           HOMEPROXY_COMMIT=$(gh api repos/immortalwrt/homeproxy/commits/master --jq '[.sha, (.commit.message | split("\n")[0])] | @tsv')
           IFS=$'\t' read -r HOMEPROXY_SHA HOMEPROXY_MSG <<< "$HOMEPROXY_COMMIT"
-          STORED_IMMORTALWRT_SHA=$(gh variable get IMMORTALWRT_UPSTREAM_SHA 2>/dev/null || true)
-          STORED_HOMEPROXY_SHA=$(gh variable get HOMEPROXY_UPSTREAM_SHA 2>/dev/null || true)
+          PREV_RELEASE_BODY=$(gh api "repos/${GH_REPO}/releases/latest" --jq '.body // ""' 2>/dev/null || true)
+          STORED_IMMORTALWRT_SHA=$(printf '%s\n' "$PREV_RELEASE_BODY" | grep -oE 'immortalwrt=[0-9a-f]{40}' | head -1 | cut -d= -f2 || true)
+          STORED_HOMEPROXY_SHA=$(printf '%s\n' "$PREV_RELEASE_BODY" | grep -oE 'homeproxy=[0-9a-f]{40}' | head -1 | cut -d= -f2 || true)
 
           echo "immortalwrt/openwrt-25.12 最新 commit: ${IMMORTALWRT_SHA} (${IMMORTALWRT_MSG})"
           echo "immortalwrt/homeproxy master 最新 commit: ${HOMEPROXY_SHA} (${HOMEPROXY_MSG})"
@@ -201,17 +201,6 @@ jobs:
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz
             ${{ github.workspace }}/immortalwrt-x86-64-generic-ext4-combined-efi.img.gz.sha256
           token: ${{ github.token }}
-
-      - name: Record upstream commits
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          IMMORTALWRT_SHA: ${{ needs.check.outputs.immortalwrt_sha }}
-          HOMEPROXY_SHA: ${{ needs.check.outputs.homeproxy_sha }}
-        run: |
-          gh variable set IMMORTALWRT_UPSTREAM_SHA --body "$IMMORTALWRT_SHA"
-          gh variable set HOMEPROXY_UPSTREAM_SHA --body "$HOMEPROXY_SHA"
-          echo "已记录本次构建对应的上游 commit"
 
       - name: Send mail
         uses: dawidd6/action-send-mail@v25

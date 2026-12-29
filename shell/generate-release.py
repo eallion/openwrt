@@ -96,6 +96,7 @@ def commit_info(sha: str, message: str, repository: str, fallback_url: str) -> d
     sha = sha.strip()
     message = " ".join(message.split()) or "无提交信息"
     return {
+        "sha": sha,
         "short": sha[:7] if sha else "未知",
         "url": f"https://github.com/{repository}/commit/{sha}" if sha else fallback_url,
         "message": message,
@@ -150,6 +151,8 @@ echo "$sha256 *$image_name" | sha256sum -c -
 输出 `OK` 即校验通过。
 
 更多固件见 [downloads.immortalwrt.org](https://downloads.immortalwrt.org/)。
+
+<!-- build-state immortalwrt=$immortalwrt_state homeproxy=$homeproxy_state -->
 """
     )
     return template.substitute(values)
@@ -347,6 +350,8 @@ def main() -> None:
         "sha_url": quote(sha_url, safe=":/"),
         "release_url": quote(release_url, safe=":/"),
         "release_url_html": html.escape(quote(release_url, safe=":/"), quote=True),
+        "immortalwrt_state": immortalwrt["sha"],
+        "homeproxy_state": homeproxy["sha"],
         "imm_short": immortalwrt["short"],
         "imm_short_html": html.escape(immortalwrt["short"]),
         "imm_url": quote(immortalwrt["url"], safe=":/"),

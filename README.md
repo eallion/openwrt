@@ -77,7 +77,7 @@
 | `include_docker` | `no` | 是否预安装 Docker 管理插件（`yes` 时追加 `luci-i18n-dockerman-zh-cn`） |
 | `force` | `no` | `yes` 时跳过上游更新检查并强制构建 |
 
-上游 commit 记录保存在仓库变量 `IMMORTALWRT_UPSTREAM_SHA` 与 `HOMEPROXY_UPSTREAM_SHA` 中，构建成功生成 Release 后更新；检查与构建共用 `immortalwrt-daily-build` 并发组，新的检查会取消正在进行的旧构建。
+上游 commit 记录以隐藏注释 `<!-- build-state immortalwrt=... homeproxy=... -->` 保存在最新 Release 的说明正文中，每次构建成功发布 Release 时自动更新，检查任务从最新 Release 读取并比对；检查与构建共用 `immortalwrt-daily-build` 并发组，新的检查会取消正在进行的旧构建。
 
 工作流启动容器时会自动透传 `GITHUB_ACTIONS` 与 `${{ github.token }}`，用于启用 Actions 日志注解并缓解 `api.github.com` 限流。
 
