@@ -85,6 +85,7 @@ description: 维护本 ImmortalWrt 25.12 x86-64 ImageBuilder 仓库时使用，�
 
 - 模板位于 `shell/generate-release.py`，生成 `release.md` 与 `email.html`。
 - workflow 使用 `body_path: release.md` 与 `html_body: file://email.html`；不要恢复旧 `release.txt` / `email_body.md` 逻辑或 `convert_markdown: true`。
+- 邮件 Secrets 为 `MAIL_HOST`、`MAIL_PORT`、`MAIL_USERNAME`、`MAIL_PASSWORD`、`MAIL_TO`、`MAIL_FROM`；不要写死 `server_port` 或 `secure`，由 action 按端口自动判断（465 启用隐式 TLS，其他端口走 STARTTLS/明文），并保留 `require_tls: true`。
 - “已启用模块”必须从 `immortalwrt-x86-64-generic.manifest` 动态读取，不在模板中写死模块列表；新增模块只在 `shell/release-modules.tsv` 增加元数据行。
 - 上游 commit SHA 与首行 message 由 check job 输出并通过 step env 传入生成脚本；仓库地址从 `GITHUB_REPOSITORY` 获取，不要写死 `eallion/openwrt`。
 - 上游 commit 状态保存在 `release.md` 末尾的隐藏注释 `<!-- build-state immortalwrt=... homeproxy=... -->`，check job 从最新 Release 的正文读取并比对；不要使用 `gh variable set` 写仓库变量，`GITHUB_TOKEN` 无 variables 权限会返回 HTTP 403。

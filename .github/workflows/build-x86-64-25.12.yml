@@ -207,8 +207,8 @@ jobs:
         if: steps.tag.outputs.status == 'success' && !cancelled()
         with:
           server_address: ${{secrets.MAIL_HOST}}
-          server_port: 465
-          secure: true
+          server_port: ${{secrets.MAIL_PORT}}
+          require_tls: true
           username: ${{secrets.MAIL_USERNAME}}
           password: ${{secrets.MAIL_PASSWORD}}
           subject: ImmortalWrt 25.12 x86-64 构建成功｜${{ steps.tag.outputs.RELEASE_TAG }}
